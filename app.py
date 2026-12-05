@@ -24,7 +24,8 @@ st.markdown(
       }
 
       .stApp { direction: rtl; }
-      .block-container { padding: 1rem 0.5rem 0.8rem 0.5rem; }
+      /* مسافة فاضية تحت عشان أيقونة Streamlit ما تغطيش الأزرار */
+      .block-container { padding: 1rem 0.5rem 5rem 0.5rem; }
 
       /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
       .st-key-main { direction: ltr; }
@@ -363,14 +364,14 @@ for line in RAW_STOCKS.strip().splitlines():
 
 # ---------------------------------------------------------------- الفريمات
 TIMEFRAMES = {
-    "دقيقة": ("1m", "7d", "%d/%m %H:%M"),
-    "5 د": ("5m", "60d", "%d/%m %H:%M"),
-    "15 د": ("15m", "60d", "%d/%m %H:%M"),
-    "30 د": ("30m", "60d", "%d/%m %H:%M"),
-    "ساعة": ("1h", "730d", "%d/%m %H:%M"),
-    "يومي": ("1d", "max", "%d/%m/%Y"),
-    "أسبوعي": ("1wk", "max", "%d/%m/%Y"),
-    "شهري": ("1mo", "max", "%m/%Y"),
+    "دقيقة": ("1m", "7d", "%d/%m<br>%H:%M"),
+    "5 د": ("5m", "60d", "%d/%m<br>%H:%M"),
+    "15 د": ("15m", "60d", "%d/%m<br>%H:%M"),
+    "30 د": ("30m", "60d", "%d/%m<br>%H:%M"),
+    "ساعة": ("1h", "730d", "%d/%m<br>%H:%M"),
+    "يومي": ("1d", "max", "%d/%m/%y"),
+    "أسبوعي": ("1wk", "max", "%d/%m/%y"),
+    "شهري": ("1mo", "max", "%m/%y"),
 }
 
 UP = "#26a69a"
@@ -520,8 +521,9 @@ def draw_panel():
 
         fig.update_xaxes(
             type="category",
-            nticks=5,
+            nticks=4,
             tickangle=0,
+            tickfont=dict(size=10),
             rangeslider_visible=False,
             range=[total - n_view - 0.5, total + 2.5],
         )
