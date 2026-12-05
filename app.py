@@ -6,7 +6,7 @@ import yfinance as yf
 from plotly.subplots import make_subplots
 
 st.set_page_config(
-    page_title="شارت البورصة المصرية",
+    page_title="البورصة",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -16,15 +16,46 @@ st.markdown(
     """
     <style>
       .stApp { direction: rtl; }
+      .block-container { padding: 0.8rem 0.5rem 1rem 0.5rem; }
+
+      /* التقسيمة: قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
+      .st-key-main { direction: ltr; }
+      .st-key-main div[data-testid="stHorizontalBlock"] {
+        flex-wrap: nowrap !important; gap: 0.4rem !important;
+      }
+      .st-key-main div[data-testid="stColumn"],
+      .st-key-main div[data-testid="column"] { min-width: 0 !important; }
+      .st-key-main div[data-testid="stColumn"]:first-child,
+      .st-key-main div[data-testid="column"]:first-child {
+        flex: 0 0 82px !important; width: 82px !important;
+      }
+      .st-key-main div[data-testid="stColumn"]:last-child,
+      .st-key-main div[data-testid="column"]:last-child {
+        flex: 1 1 0 !important;
+      }
+      .st-key-chart { direction: rtl; }
       div[data-testid="stPlotlyChart"] { direction: ltr; }
-      .block-container { padding-top: 1.2rem; padding-left: 0.6rem; padding-right: 0.6rem; }
+
+      /* شكل قائمة الأسهم */
+      .st-key-wl [data-testid="stRadio"] label > div:first-of-type { display: none; }
+      .st-key-wl [data-testid="stRadio"] label {
+        padding: 3px 2px; margin: 0; width: 100%; border-radius: 6px;
+        justify-content: center;
+      }
+      .st-key-wl [data-testid="stRadio"] label p {
+        white-space: pre-line; text-align: center; font-size: 0.78rem;
+        line-height: 1.2; margin: 0;
+      }
+      .st-key-wl [data-testid="stRadio"] label:has(input:checked) {
+        background: rgba(128, 128, 128, 0.30);
+      }
+      .st-key-wl [data-testid="stRadio"] [role="radiogroup"] { gap: 1px; }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 # ---------------------------------------------------------------- الأسهم
-# الصيغة: الرمز|الاسم. القائمة مرتبة تقريباً حسب القيمة السوقية.
 RAW_STOCKS = """
 COMI|Commercial International Bank (CIB)
 SWDY|El Sewedy Electric
@@ -258,7 +289,6 @@ COPR|Copper Commercial
 EKHO|Egypt Kuwait Holding
 """
 
-# أسماء عربية لأشهر الأسهم (للبحث بالعربي)
 AR_NAMES = {
     "COMI": "البنك التجاري الدولي",
     "SWDY": "السويدي إليكتريك",
@@ -302,26 +332,21 @@ AR_NAMES = {
     "RMDA": "رميدا",
 }
 
-
-def build_stocks():
-    out = {}
-    for line in RAW_STOCKS.strip().splitlines():
-        sym, en = line.split("|", 1)
-        sym = sym.strip()
-        ar = AR_NAMES.get(sym)
-        label = f"{sym} — {ar} · {en}" if ar else f"{sym} — {en}"
-        out[label] = sym
-    return out
-
-
-STOCKS = build_stocks()
+SYMBOLS = []
+NAMES = {}
+for line in RAW_STOCKS.strip().splitlines():
+    sym, en = line.split("|", 1)
+    sym = sym.strip()
+    SYMBOLS.append(sym)
+    ar = AR_NAMES.get(sym)
+    NAMES[sym] = f"{ar} · {en}" if ar else en
 
 # ---------------------------------------------------------------- الفريمات
 TIMEFRAMES = {
     "دقيقة": ("1m", "7d", "%d/%m %H:%M"),
-    "5 دقائق": ("5m", "60d", "%d/%m %H:%M"),
-    "15 دقيقة": ("15m", "60d", "%d/%m %H:%M"),
-    "30 دقيقة": ("30m", "60d", "%d/%m %H:%M"),
+    "5 د": ("5m", "60d", "%d/%m %H:%M"),
+    "15 د": ("15m", "60d", "%d/%m %H:%M"),
+    "30 د": ("30m", "60d", "%d/%m %H:%M"),
     "ساعة": ("1h", "730d", "%d/%m %H:%M"),
     "يومي": ("1d", "max", "%d/%m/%Y"),
     "أسبوعي": ("1wk", "max", "%d/%m/%Y"),
@@ -347,111 +372,194 @@ def load_prices(ticker: str, interval: str, period: str) -> pd.DataFrame:
     return df
 
 
+@st.cache_data(ttl=600, show_spinner="جاري تحميل أسعار كل الأسهم... (أول مرة بتاخد وقت)")
+def load_watchlist(symbols: tuple) -> dict:
+    tickers = [s + ".CA" for s in symbols]
+    out = {}
+    try:
+        raw = yf.download(
+            tickers,
+            period="5d",
+            interval="1d",
+            group_by="ticker",
+            auto_adjust=False,
+            progress=False,
+            threads=True,
+        )
+    except Exception:  # noqa: BLE001
+        return out
+    if raw is None or raw.empty:
+        return out
+    for s in symbols:
+        try:
+            close = raw[s + ".CA"]["Close"].dropna()
+        except KeyError:
+            continue
+        if len(close) >= 2:
+            out[s] = (
+                float(close.iloc[-1]),
+                float((close.iloc[-1] / close.iloc[-2] - 1) * 100),
+            )
+        elif len(close) == 1:
+            out[s] = (float(close.iloc[-1]), None)
+    return out
+
+
+WL = load_watchlist(tuple(SYMBOLS))
+if not WL:
+    load_watchlist.clear()  # ما نخزّنش نتيجة فاضية
+
+
+def fmt(sym: str) -> str:
+    info = WL.get(sym)
+    if not info or info[1] is None:
+        return f"{sym}\n:gray[—]"
+    pct = info[1]
+    color = "green" if pct > 0 else "red" if pct < 0 else "gray"
+    return f"{sym}\n:{color}[{pct:+.2f}%]"
+
+
 # ---------------------------------------------------------------- الواجهة
-st.markdown("### 📈 شارت البورصة المصرية")
+with st.container(key="main"):
+    left, right = st.columns([1, 6])
 
-c1, c2 = st.columns([3, 2])
-with c1:
-    label = st.selectbox(f"السهم ({len(STOCKS)} سهم، اكتب للبحث)", list(STOCKS.keys()))
-with c2:
-    custom = st.text_input("أو اكتب رمز سهم آخر", placeholder="مثال: ORHD")
+    # ---------- الشمال: قائمة كل الأسهم
+    with left:
+        list_height = int(st.session_state.get("h", 650)) + 110
+        with st.container(key="wl", height=list_height):
+            sel = st.radio(
+                "الأسهم",
+                SYMBOLS,
+                key="sym",
+                format_func=fmt,
+                label_visibility="collapsed",
+            )
 
-symbol = STOCKS[label]
-ticker = symbol + ".CA"
-if custom.strip():
-    ticker = custom.strip().upper()
-    if not ticker.startswith("^") and not ticker.endswith(".CA"):
-        ticker += ".CA"
+    # ---------- اليمين: الشارت
+    with right:
+        with st.container(key="chart"):
+            custom = st.text_input(
+                "رمز سهم آخر (اختياري)", placeholder="مثال: ORHD", key="custom"
+            )
+            symbol = sel
+            ticker = sel + ".CA"
+            if custom.strip():
+                ticker = custom.strip().upper()
+                if not ticker.startswith("^") and not ticker.endswith(".CA"):
+                    ticker += ".CA"
+                symbol = ticker.replace(".CA", "")
 
-tf_name = st.radio("الفريم الزمني", list(TIMEFRAMES.keys()), index=5, horizontal=True)
-interval, period, date_fmt = TIMEFRAMES[tf_name]
+            tf_name = st.radio(
+                "الفريم الزمني",
+                list(TIMEFRAMES.keys()),
+                index=5,
+                horizontal=True,
+                key="tf",
+            )
+            interval, period, date_fmt = TIMEFRAMES[tf_name]
 
-c3, c4 = st.columns([4, 1])
-with c3:
-    n_candles = st.slider("عدد الشموع المعروضة", 30, 500, 120, step=10)
-with c4:
-    st.write("")
-    if st.button("🔄 تحديث"):
-        st.cache_data.clear()
+            settings = st.expander("⚙️ تحكم في الشارت (عرض الشموع، الارتفاع، الإزاحة)")
+            with settings:
+                n_view = st.slider(
+                    "عدد الشموع الظاهرة (أقل = شموع أعرض)",
+                    10, 400, 100, step=5, key="nview",
+                )
+                chart_h = st.slider("ارتفاع الشارت", 400, 1200, 650, step=50, key="h")
+                if st.button("🔄 تحديث الأسعار"):
+                    st.cache_data.clear()
+                    st.rerun()
 
-try:
-    data = load_prices(ticker, interval, period)
-except Exception as e:  # noqa: BLE001
-    data = pd.DataFrame()
-    st.error(f"حصل خطأ أثناء تحميل البيانات: {e}")
+            try:
+                data = load_prices(ticker, interval, period)
+            except Exception as e:  # noqa: BLE001
+                data = pd.DataFrame()
+                st.error(f"حصل خطأ أثناء تحميل البيانات: {e}")
 
-if data.empty:
-    st.warning(
-        f"مفيش بيانات للرمز {ticker} على فريم {tf_name}. "
-        "جرّب فريم تاني. بعض الأسهم قليلة التداول مش متاحة على Yahoo "
-        "أو بيانات فريماتها القصيرة ناقصة."
-    )
-    st.stop()
+            if data.empty:
+                st.warning(
+                    f"مفيش بيانات للرمز {ticker} على فريم {tf_name}. "
+                    "جرّب فريم تاني. بعض الأسهم قليلة التداول مش متاحة على Yahoo "
+                    "أو بيانات فريماتها القصيرة ناقصة."
+                )
+                st.stop()
 
-df = data.tail(n_candles)
+            total = len(data)
+            max_shift = max(0, total - n_view)
+            with settings:
+                if max_shift > 0:
+                    shift = st.slider(
+                        "إزاحة للخلف (عدد الشموع)", 0, max_shift, 0, key="shift"
+                    )
+                else:
+                    shift = 0
 
-last = df["Close"].iloc[-1]
-prev = df["Close"].iloc[-2] if len(df) > 1 else last
-chg = last - prev
-chg_pct = (chg / prev * 100) if prev else 0
+            end = total - shift
+            start = max(0, end - n_view)
+            df = data.iloc[start:end]
 
-m1, m2, m3 = st.columns(3)
-m1.metric("آخر سعر", f"{last:,.2f}")
-m2.metric("التغير عن الشمعة السابقة", f"{chg:+,.2f}", f"{chg_pct:+.2f}%")
-m3.metric("وقت آخر شمعة", df.index[-1].strftime(date_fmt))
+            last = df["Close"].iloc[-1]
+            info = WL.get(symbol)
+            title = NAMES.get(symbol, symbol)
+            head = f"**{symbol}** — {title}"
+            if info and info[1] is not None:
+                color = "green" if info[1] > 0 else "red" if info[1] < 0 else "gray"
+                day = f" · التغير اليومي: :{color}[{info[1]:+.2f}%]"
+            else:
+                day = ""
+            st.markdown(
+                f"{head}  \nآخر سعر: **{last:,.2f}**{day} · "
+                f"آخر شمعة: {df.index[-1].strftime(date_fmt)}"
+            )
 
-# ---------------------------------------------------------------- الشارت
-x = df.index.strftime(date_fmt)
+            # ---------- الشارت
+            x = df.index.strftime(date_fmt)
+            fig = make_subplots(
+                rows=2,
+                cols=1,
+                shared_xaxes=True,
+                row_heights=[0.75, 0.25],
+                vertical_spacing=0.03,
+            )
+            fig.add_trace(
+                go.Candlestick(
+                    x=x,
+                    open=df["Open"],
+                    high=df["High"],
+                    low=df["Low"],
+                    close=df["Close"],
+                    increasing_line_color=UP,
+                    decreasing_line_color=DOWN,
+                    increasing_fillcolor=UP,
+                    decreasing_fillcolor=DOWN,
+                    name="السعر",
+                ),
+                row=1,
+                col=1,
+            )
+            vol_colors = np.where(df["Close"] >= df["Open"], UP, DOWN)
+            fig.add_trace(
+                go.Bar(x=x, y=df["Volume"], marker_color=vol_colors, name="الحجم"),
+                row=2,
+                col=1,
+            )
+            fig.update_xaxes(
+                type="category", nticks=5, tickangle=0, rangeslider_visible=False
+            )
+            fig.update_yaxes(side="right")
+            fig.update_layout(
+                height=chart_h,
+                margin=dict(l=0, r=0, t=10, b=0),
+                showlegend=False,
+                dragmode="pan",
+                hovermode="x unified",
+            )
+            st.plotly_chart(
+                fig,
+                use_container_width=True,
+                config={"scrollZoom": True, "displaylogo": False},
+            )
 
-fig = make_subplots(
-    rows=2,
-    cols=1,
-    shared_xaxes=True,
-    row_heights=[0.75, 0.25],
-    vertical_spacing=0.03,
-)
-
-fig.add_trace(
-    go.Candlestick(
-        x=x,
-        open=df["Open"],
-        high=df["High"],
-        low=df["Low"],
-        close=df["Close"],
-        increasing_line_color=UP,
-        decreasing_line_color=DOWN,
-        increasing_fillcolor=UP,
-        decreasing_fillcolor=DOWN,
-        name="السعر",
-    ),
-    row=1,
-    col=1,
-)
-
-vol_colors = np.where(df["Close"] >= df["Open"], UP, DOWN)
-fig.add_trace(
-    go.Bar(x=x, y=df["Volume"], marker_color=vol_colors, name="الحجم"),
-    row=2,
-    col=1,
-)
-
-fig.update_xaxes(type="category", nticks=6, tickangle=0, rangeslider_visible=False)
-fig.update_yaxes(side="right")
-fig.update_layout(
-    height=640,
-    margin=dict(l=0, r=0, t=10, b=0),
-    showlegend=False,
-    dragmode="pan",
-    hovermode="x unified",
-)
-
-st.plotly_chart(
-    fig,
-    use_container_width=True,
-    config={"scrollZoom": True, "displaylogo": False},
-)
-
-st.caption(
-    f"الرمز: {ticker} • المصدر: Yahoo Finance (متأخر حوالي 15 دقيقة، وغير رسمي) • "
-    "التوقيت: القاهرة"
-)
+            st.caption(
+                f"الرمز: {ticker} • المصدر: Yahoo Finance (متأخر حوالي 15 دقيقة، وغير رسمي) "
+                "• التوقيت: القاهرة • التغير في القائمة = إغلاق اليوم مقابل إغلاق اليوم السابق"
+            )
