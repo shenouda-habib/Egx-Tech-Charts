@@ -1,9 +1,9 @@
-import numpy as np
+import json
+
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 import yfinance as yf
-from plotly.subplots import make_subplots
 
 st.set_page_config(
     page_title="البورصة",
@@ -43,7 +43,6 @@ st.markdown(
         flex: 1 1 0 !important;
       }
       .st-key-chart { direction: rtl; }
-      div[data-testid="stPlotlyChart"] { direction: ltr; }
 
       /* صف الأزرار الصغيرة تحت الشارت */
       .st-key-main .st-key-ctrl div[data-testid="stColumn"]:first-child,
@@ -452,6 +451,180 @@ def toggle_full():
     st.session_state["full"] = not st.session_state["full"]
 
 
+# ---------------------------------------------------------------- الشارت (JS مخصص باللمس)
+CHART_TEMPLATE = """
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  #c { width: 100%; height: __H__px; touch-action: none; }
+  #c * { touch-action: none; }
+  .btns { position: absolute; top: 4px; left: 4px; display: flex; gap: 4px; z-index: 10; }
+  .btns button {
+    min-width: 34px; height: 26px; border-radius: 6px;
+    border: 1px solid rgba(128,128,128,0.5);
+    background: rgba(128,128,128,0.18); color: __FG__;
+    font-size: 13px; line-height: 1; padding: 0 4px;
+    touch-action: manipulation;
+  }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+</head>
+<body>
+<div id="c"></div>
+<div class="btns">
+  <button id="vplus">&#8597;+</button>
+  <button id="vminus">&#8597;&minus;</button>
+  <button id="reset">&#10226;</button>
+</div>
+<script>
+(function () {
+  var D = __DATA__;
+  var gd = document.getElementById('c');
+  if (typeof Plotly === 'undefined') {
+    gd.innerHTML = '<p style="color:#999;font:14px sans-serif;padding:12px">تعذّر تحميل مكتبة الرسم. تأكد من الاتصال بالإنترنت.</p>';
+    return;
+  }
+  var n = D.o.length;
+  var nview = Math.min(D.nview, n);
+  var idx = D.o.map(function (_, i) { return i; });
+  var hover = idx.map(function (i) {
+    return D.x[i].replace(/<br>/g, ' ') + '<br>O ' + D.o[i] + '  H ' + D.h[i] +
+           '<br>L ' + D.l[i] + '  C ' + D.c[i];
+  });
+  var vcol = idx.map(function (i) { return D.c[i] >= D.o[i] ? D.up : D.down; });
+  var fg = D.dark ? '#cfcfcf' : '#333333';
+  var grid = D.dark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.10)';
+  var x0 = [n - nview - 0.5, n + 2.5];
+  var vscale = 1;
+
+  // يحسب مدى السعر والحجم وتواريخ المحور حسب الشموع الظاهرة
+  function compute(r) {
+    var lo = Math.max(0, Math.ceil(r[0]));
+    var hi = Math.min(n - 1, Math.floor(r[1]));
+    if (hi < lo) return null;
+    var mn = Infinity, mx = -Infinity, vm = 0;
+    for (var i = lo; i <= hi; i++) {
+      if (D.l[i] < mn) mn = D.l[i];
+      if (D.h[i] > mx) mx = D.h[i];
+      if (D.v[i] > vm) vm = D.v[i];
+    }
+    var mid = (mn + mx) / 2;
+    var half = (mx - mn) / 2;
+    if (!(half > 0)) half = Math.abs(mid) * 0.01 || 1;
+    half = half * 1.08 / vscale;
+    var k = 4, tv = [], tt = [];
+    for (var j = 0; j < k; j++) {
+      var p = lo + Math.round((hi - lo) * (j + 0.5) / k);
+      if (tv.indexOf(p) < 0) { tv.push(p); tt.push(D.x[p]); }
+    }
+    return { yr: [mid - half, mid + half], y2r: [0, vm > 0 ? vm * 1.15 : 1], tv: tv, tt: tt };
+  }
+
+  var init = compute(x0);
+
+  var traces = [
+    {
+      type: 'candlestick', x: idx, open: D.o, high: D.h, low: D.l, close: D.c,
+      increasing: { line: { color: D.up }, fillcolor: D.up },
+      decreasing: { line: { color: D.down }, fillcolor: D.down },
+      hovertext: hover, hoverinfo: 'text', xaxis: 'x', yaxis: 'y', name: ''
+    },
+    {
+      type: 'bar', x: idx, y: D.v, marker: { color: vcol },
+      hoverinfo: 'skip', xaxis: 'x', yaxis: 'y2', name: ''
+    }
+  ];
+
+  var layout = {
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { color: fg, size: 10 },
+    margin: { l: 4, r: 44, t: 6, b: 34 },
+    showlegend: false, dragmode: 'pan', hovermode: 'x',
+    xaxis: {
+      domain: [0, 1], anchor: 'y2', range: x0, rangeslider: { visible: false },
+      showgrid: false, zeroline: false, tickmode: 'array',
+      tickvals: init ? init.tv : [], ticktext: init ? init.tt : [], tickangle: 0
+    },
+    yaxis: {
+      domain: [0.26, 1], anchor: 'x', side: 'right', fixedrange: true,
+      gridcolor: grid, zeroline: false, range: init ? init.yr : undefined
+    },
+    yaxis2: {
+      domain: [0, 0.22], anchor: 'x', side: 'right', fixedrange: true,
+      gridcolor: grid, zeroline: false, tickformat: '.2s', range: init ? init.y2r : undefined
+    }
+  };
+
+  var config = {
+    responsive: true, displayModeBar: false, displaylogo: false,
+    scrollZoom: true, doubleClick: false
+  };
+
+  function hasX(ev) {
+    return ev && (ev['xaxis.range[0]'] !== undefined ||
+                  ev['xaxis.range'] !== undefined ||
+                  ev['xaxis.autorange'] !== undefined);
+  }
+  function rangeFrom(ev) {
+    if (ev && ev['xaxis.range[0]'] !== undefined) return [ev['xaxis.range[0]'], ev['xaxis.range[1]']];
+    if (ev && ev['xaxis.range']) return ev['xaxis.range'];
+    return gd._fullLayout.xaxis.range;
+  }
+  function refit(ev) {
+    var c = compute(rangeFrom(ev));
+    if (!c) return;
+    Plotly.relayout(gd, {
+      'yaxis.range': c.yr, 'yaxis2.range': c.y2r,
+      'xaxis.tickvals': c.tv, 'xaxis.ticktext': c.tt
+    });
+  }
+
+  Plotly.newPlot(gd, traces, layout, config).then(function () {
+    // بعد ما يرفع إصبعه من على الشارت، نظبط السعر على الشموع الظاهرة
+    gd.on('plotly_relayout', function (ev) { if (hasX(ev)) refit(ev); });
+  });
+
+  document.getElementById('vplus').addEventListener('click', function () {
+    vscale = Math.min(8, vscale * 1.25); refit(null);
+  });
+  document.getElementById('vminus').addEventListener('click', function () {
+    vscale = Math.max(0.4, vscale / 1.25); refit(null);
+  });
+  document.getElementById('reset').addEventListener('click', function () {
+    vscale = 1;
+    Plotly.relayout(gd, { 'xaxis.range[0]': x0[0], 'xaxis.range[1]': x0[1] });
+  });
+})();
+</script>
+</body>
+</html>
+"""
+
+
+def build_chart_html(data: pd.DataFrame, date_fmt: str, chart_h: int) -> str:
+    dark = st.get_option("theme.base") != "light"
+    payload = {
+        "x": data.index.strftime(date_fmt).tolist(),
+        "o": data["Open"].round(3).tolist(),
+        "h": data["High"].round(3).tolist(),
+        "l": data["Low"].round(3).tolist(),
+        "c": data["Close"].round(3).tolist(),
+        "v": data["Volume"].fillna(0).round(0).tolist(),
+        "nview": N_VIEW,
+        "dark": dark,
+        "up": UP,
+        "down": DOWN,
+    }
+    html = CHART_TEMPLATE.replace("__DATA__", json.dumps(payload))
+    html = html.replace("__H__", str(chart_h))
+    html = html.replace("__FG__", "#cfcfcf" if dark else "#333333")
+    return html
+
+
 # ---------------------------------------------------------------- لوحة الشارت
 def draw_panel():
     tf_name = st.session_state.get("tf", "يومي")
@@ -480,73 +653,7 @@ def draw_panel():
         )
     else:
         data = data.tail(MAX_CANDLES)
-        total = len(data)
-        n_view = min(N_VIEW, total)
-        view = data.iloc[-n_view:]
-
-        x = data.index.strftime(date_fmt)
-        fig = make_subplots(
-            rows=2,
-            cols=1,
-            shared_xaxes=True,
-            row_heights=[0.75, 0.25],
-            vertical_spacing=0.03,
-        )
-        fig.add_trace(
-            go.Candlestick(
-                x=x,
-                open=data["Open"],
-                high=data["High"],
-                low=data["Low"],
-                close=data["Close"],
-                increasing_line_color=UP,
-                decreasing_line_color=DOWN,
-                increasing_fillcolor=UP,
-                decreasing_fillcolor=DOWN,
-                name="السعر",
-            ),
-            row=1,
-            col=1,
-        )
-        vol_colors = np.where(data["Close"] >= data["Open"], UP, DOWN)
-        fig.add_trace(
-            go.Bar(x=x, y=data["Volume"], marker_color=vol_colors, name="الحجم"),
-            row=2,
-            col=1,
-        )
-
-        lo, hi = float(view["Low"].min()), float(view["High"].max())
-        pad = (hi - lo) * 0.06 or hi * 0.02
-        vmax = float(view["Volume"].max())
-
-        fig.update_xaxes(
-            type="category",
-            nticks=4,
-            tickangle=0,
-            tickfont=dict(size=10),
-            rangeslider_visible=False,
-            range=[total - n_view - 0.5, total + 2.5],
-        )
-        fig.update_yaxes(side="right")
-        fig.update_yaxes(range=[lo - pad, hi + pad], row=1, col=1)
-        fig.update_yaxes(range=[0, vmax * 1.15 if vmax > 0 else 1], row=2, col=1)
-        fig.update_layout(
-            height=chart_h,
-            margin=dict(l=0, r=0, t=6, b=0),
-            showlegend=False,
-            dragmode="pan",
-            hovermode="x unified",
-        )
-        st.plotly_chart(
-            fig,
-            use_container_width=True,
-            config={
-                "scrollZoom": True,
-                "displaylogo": False,
-                "displayModeBar": False,
-                "doubleClick": "reset",
-            },
-        )
+        components.html(build_chart_html(data, date_fmt, chart_h), height=chart_h)
 
     # أزرار صغيرة تحت الشارت
     with st.container(key="ctrl"):
