@@ -12,7 +12,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# اتجاه الصفحة من اليمين للشمال، مع إبقاء الشارت من الشمال لليمين
 st.markdown(
     """
     <style>
@@ -25,32 +24,299 @@ st.markdown(
 )
 
 # ---------------------------------------------------------------- الأسهم
-STOCKS = {
-    "البنك التجاري الدولي (COMI)": "COMI.CA",
-    "هيرميس القابضة (HRHO)": "HRHO.CA",
-    "طلعت مصطفى (TMGH)": "TMGH.CA",
-    "الشرقية - إيسترن (EAST)": "EAST.CA",
-    "السويدي إليكتريك (SWDY)": "SWDY.CA",
-    "النساجون الشرقيون (ORWE)": "ORWE.CA",
-    "المصرية للاتصالات (ETEL)": "ETEL.CA",
-    "أبو قير للأسمدة (ABUK)": "ABUK.CA",
-    "موبكو (MFPC)": "MFPC.CA",
-    "سيدي كرير للبتروكيماويات (SKPC)": "SKPC.CA",
-    "بالم هيلز (PHDC)": "PHDC.CA",
-    "حديد عز (ESRS)": "ESRS.CA",
-    "فوري (FWRY)": "FWRY.CA",
-    "كليوباترا للمستشفيات (CLHO)": "CLHO.CA",
-    "أوراسكوم كونستراكشون (ORAS)": "ORAS.CA",
-    "جهينة (JUFO)": "JUFO.CA",
-    "القابضة المصرية الكويتية (EKHO)": "EKHO.CA",
-    "القلعة (CCAP)": "CCAP.CA",
-    "إي فاينانس (EFIH)": "EFIH.CA",
-    "مصر الجديدة للإسكان (HELI)": "HELI.CA",
-    "مدينة نصر للإسكان (MNHD)": "MNHD.CA",
+# الصيغة: الرمز|الاسم. القائمة مرتبة تقريباً حسب القيمة السوقية.
+RAW_STOCKS = """
+COMI|Commercial International Bank (CIB)
+SWDY|El Sewedy Electric
+ETEL|Telecom Egypt
+TMGH|Talaat Moustafa Group
+EGAL|Egypt Aluminum
+QNBE|Qatar National Bank Egypt
+HDBK|Housing & Development Bank
+MFPC|Misr Fertilizer (MOPCO)
+EAST|Eastern Company
+ESRS|Ezz Steel
+ABUK|Abu Qir Fertilizers
+ALCN|Alexandria Container & Cargo
+ORAS|Orascom Construction
+EFIH|e-finance
+BQDC|Banque du Caire
+EMFD|Emaar Misr
+ADIB|Abu Dhabi Islamic Bank Egypt
+FWRY|Fawry
+CANA|Suez Canal Bank
+EFID|Edita Food
+GPPL|Golden Pyramids Plaza
+SCTS|Suez Canal Tech Settling
+VLMRA|Valmore Holding
+ORHD|Orascom Development Egypt
+HRHO|EFG Holding
+JUFO|Juhayna
+HALN|MNT Tech Holding (Halan)
+PHDC|Palm Hills
+BIOC|GlaxoSmithKline Egypt
+FAIT|Faisal Islamic Bank
+OCDI|SODIC
+CIEB|Credit Agricole Egypt
+HELI|Heliopolis Housing
+EXPA|Export Development Bank
+FERC|Ferchem Misr
+RAYA|Raya Holding
+SCEM|Sinai Cement
+ARCC|Arabian Cement
+GBCO|GB Corp
+CCAP|QALA Financial
+BTFH|Beltone Holding
+IRON|Egyptian Iron & Steel
+CIRA|CIRA Education
+CLHO|Cleopatra Hospitals
+EGCH|Egyptian Chemical Industries (Kima)
+VALU|valU
+TAQA|TAQA Arabia
+MBSC|Misr Beni Suef Cement
+EGSA|Nilesat
+PHAR|EIPICO
+MOIL|Maridive & Oil Services
+MCQE|Misr Cement Qena
+SAUD|Al Baraka Bank Egypt
+AMOC|Alexandria Mineral Oils
+ORWE|Oriental Weavers
+SKPC|Sidi Kerir Petrochemicals
+UBEE|The United Bank
+EFIC|Egyptian Financial & Industrial
+NIPH|Nile Pharmaceuticals
+MTIE|MM Group
+TALM|Taaleem
+MASR|Madinet Masr
+EGBE|Egyptian Gulf Bank
+POUL|Cairo Poultry
+EGTS|Egyptian Resorts
+ATQA|Misr National Steel (Ataqa)
+MHOT|Misr Hotels
+BINV|B Investments
+CSAG|Canal Shipping Agencies
+RMDA|Rameda
+ISPH|Ibnsina Pharma
+CICH|CI Capital
+NAPR|National Printing
+AMES|Alexandria New Medical Center
+MIPH|Minapharm
+AMIA|Arab Moltaqa Investments
+MPRC|Egyptian Media Production City
+CPCI|Kahira Pharmaceuticals
+MOIN|Mohandes Insurance
+OIH|Orascom Investment Holding
+OLFI|Obour Land
+IFAP|International Agricultural Crops
+MPCI|Memphis Pharmaceuticals
+BONY|Bonyan
+PHTV|Pyramisa Hotels
+SUGR|Delta Sugar
+AXPH|Alexandria Pharmaceuticals
+EGAS|Egypt Gas
+DOMT|Arabian Food (Domty)
+PRDC|Pioneers Properties
+ISMQ|Iron & Steel for Mines
+ZMID|Zahraa El Maadi
+SPHT|El Shams Pyramids Hotels
+ARAB|Arab Developers
+GOUR|Gourmet Egypt
+ENGC|ICON Engineering
+AJWA|AJWA Food
+ELEC|Electro Cable
+SPIN|Alexandria Spinning
+ACAP|A Capital
+MICH|Misr Chemical
+OCPH|October Pharma
+GSSC|General Silos & Storage
+CNFN|Contact Financial
+MCRO|Macro Group Pharma
+AFMC|Alexandria Flour Mills
+NINH|Nozha Hospital
+SAIB|SAIB Bank
+KORA|Korra Energy
+SDTI|Sharm Dreams
+SVCE|South Valley Cement
+KABO|El-Nasr Clothing (Kabo)
+DSCW|Dice Garments
+WCDF|Middle & West Delta Flour
+ACGC|Arabia Cotton Ginning
+AMER|Amer Group
+UEFM|Upper Egypt Mills
+UNIT|United Housing
+OFH|OB Financial Holding
+MFSC|Egypt Free Shops
+KZPC|Kafr El Zayat Pesticides
+INFI|Ismailia National Food
+LCSW|Lecico Egypt
+ADCI|Arab Drug Company
+ALRA|Atlas Investment & Food
+ICFC|Intl Fertilizers & Chemicals
+GDWA|Gadwa Industrial
+ELKA|Cairo Housing
+CFGH|Concrete Fashion
+NAHO|Naeem Holding
+GPIM|GPI Urban Growth
+ZEOT|Extracted Oil
+ETRS|Egytrans
+ELSH|Al-Shams Housing
+ACTF|Act Financial
+ACAMD|Arab Asset Management
+CRST|Creast Mark
+EDFM|East Delta Flour
+ATLC|Al Tawfeek Leasing
+ASCM|ASCOM Mining
+SMFR|Samad Misr (Egyfert)
+DAPH|Development & Engineering Consultants
+MPCO|Mansoura Poultry
+GTWL|Golden Textiles
+SNFC|Sharkia Food Security
+ISMA|Ismailia Misr Poultry
+PHGC|Premium Healthcare
+CEFM|Middle Egypt Flour
+MOSC|Misr Oils & Soap
+MENA|Mena Touristic & Real Estate
+ICID|Intl Investment & Development
+NARE|Naeem Real Estate
+EALR|Arab Land Reclamation
+IDRE|Ismailia Development
+RACC|Raya Customer Experience
+AALR|General Land Reclamation
+ECAP|Al Ezz Ceramics
+MILS|North Cairo Flour
+WKOL|Wadi Kom Ombo
+DEIN|Delta Insurance
+ADPC|Arab Dairy
+NCCW|Nasr Civil Works
+EHDR|Egyptians for Housing
+GGRN|Go Green
+SCFM|South Cairo Flour
+KRDI|AlKhair River
+MAAL|Marseille Almasreia
+DTPP|Delta Printing & Packaging
+SIPC|Sabaa Pharma
+AIHC|Arabia Investments
+NDRL|National Drilling
+ASPI|Aspire Capital
+ODIN|ODIN Investments
+GGCC|Giza General Contracting
+CAED|Cairo Educational Services
+SEIG|Saudi Egyptian Investment
+CERA|Arab Ceramic
+UEGC|El-Saeed Contracting
+MBEG|MB Engineering
+GTEX|GTEX
+POCO|Port Said Containers
+IEEC|Industrial & Engineering Projects
+NHPS|National Housing Syndicates
+PRCL|General Ceramic & Porcelain
+OBRI|El-Ebour Real Estate
+LUTS|Lotus Agricultural
+COSG|Cairo Oil & Soap
+MEPA|Medical Packaging
+ALUM|Arab Aluminum
+RUBX|Rubex
+TANM|Tanmiya Real Estate
+PRMH|Prime Holding
+EBSC|Osool ESB Securities
+ICLE|Intl Leasing
+MEGM|Middle East Glass
+AIDC|Arabia Investment & Development
+AFDI|Al Ahly Development
+RTVC|Remco Tourism
+TWSA|Tawasoa Factoring
+UNIP|Universal Paper
+APSW|Unirab Polvara
+TYCN|Tycoon Holding
+RAKT|Rakta Paper
+AMII|Arabian Metal Industries
+RREI|Arab Real Estate
+EASB|Egyptian Arabian Brokerage
+KWIN|El Kahera Investment
+ROTO|Rowad Tourism
+SPMD|Speed Medical
+EEII|Arab Engineering Industries
+FCMD|Intl Medical Industries
+MOED|Egyptian Modern Education
+CCRS|Gulf Canadian Real Estate
+AREH|Real Estate Egyptian Consortium
+EPCO|Egypt for Poultry
+GRCA|Grand Capital
+ELNA|El Nasr Agricultural Crops
+TRTO|Trans Oceans Tours
+GIHD|Gharbia Islamic Housing
+MMAT|Marsa Marsa Alam
+ELWA|El Wadi Investment
+DGTZ|Digitize
+DCCC|Damietta Container
+NEDA|Northern Upper Egypt Dev
+EPPK|El Ahram Printing
+GMCI|GMC Group
+EOSB|El Orouba Brokerage
+CPME|Catalyst Partners
+COPR|Copper Commercial
+EKHO|Egypt Kuwait Holding
+"""
+
+# أسماء عربية لأشهر الأسهم (للبحث بالعربي)
+AR_NAMES = {
+    "COMI": "البنك التجاري الدولي",
+    "SWDY": "السويدي إليكتريك",
+    "ETEL": "المصرية للاتصالات",
+    "TMGH": "طلعت مصطفى",
+    "EGAL": "مصر للألومنيوم",
+    "QNBE": "بنك قطر الوطني",
+    "HDBK": "بنك التعمير والإسكان",
+    "MFPC": "موبكو",
+    "EAST": "الشرقية إيسترن",
+    "ESRS": "حديد عز",
+    "ABUK": "أبو قير للأسمدة",
+    "ALCN": "الإسكندرية لتداول الحاويات",
+    "ORAS": "أوراسكوم كونستراكشون",
+    "EFIH": "إي فاينانس",
+    "BQDC": "بنك القاهرة",
+    "EMFD": "إعمار مصر",
+    "ADIB": "مصرف أبوظبي الإسلامي",
+    "FWRY": "فوري",
+    "CANA": "بنك قناة السويس",
+    "EFID": "إيديتا",
+    "ORHD": "أوراسكوم للتنمية",
+    "HRHO": "هيرميس",
+    "JUFO": "جهينة",
+    "PHDC": "بالم هيلز",
+    "OCDI": "سوديك",
+    "CIEB": "كريدي أجريكول",
+    "HELI": "مصر الجديدة للإسكان",
+    "CLHO": "كليوباترا للمستشفيات",
+    "TAQA": "طاقة عربية",
+    "ORWE": "النساجون الشرقيون",
+    "SKPC": "سيدي كرير للبتروكيماويات",
+    "MASR": "مدينة مصر للإسكان",
+    "CCAP": "القلعة",
+    "EKHO": "القابضة المصرية الكويتية",
+    "AMOC": "الإسكندرية للزيوت المعدنية",
+    "PHAR": "إيبيكو",
+    "EGSA": "نايل سات",
+    "VALU": "فاليو",
+    "ISPH": "ابن سينا فارما",
+    "RMDA": "رميدا",
 }
 
+
+def build_stocks():
+    out = {}
+    for line in RAW_STOCKS.strip().splitlines():
+        sym, en = line.split("|", 1)
+        sym = sym.strip()
+        ar = AR_NAMES.get(sym)
+        label = f"{sym} — {ar} · {en}" if ar else f"{sym} — {en}"
+        out[label] = sym
+    return out
+
+
+STOCKS = build_stocks()
+
 # ---------------------------------------------------------------- الفريمات
-# الاسم: (interval في yfinance, أقصى فترة متاحة, شكل التاريخ على المحور)
 TIMEFRAMES = {
     "دقيقة": ("1m", "7d", "%d/%m %H:%M"),
     "5 دقائق": ("5m", "60d", "%d/%m %H:%M"),
@@ -86,11 +352,12 @@ st.markdown("### 📈 شارت البورصة المصرية")
 
 c1, c2 = st.columns([3, 2])
 with c1:
-    name = st.selectbox("السهم", list(STOCKS.keys()))
+    label = st.selectbox(f"السهم ({len(STOCKS)} سهم، اكتب للبحث)", list(STOCKS.keys()))
 with c2:
     custom = st.text_input("أو اكتب رمز سهم آخر", placeholder="مثال: ORHD")
 
-ticker = STOCKS[name]
+symbol = STOCKS[label]
+ticker = symbol + ".CA"
 if custom.strip():
     ticker = custom.strip().upper()
     if not ticker.startswith("^") and not ticker.endswith(".CA"):
@@ -116,8 +383,8 @@ except Exception as e:  # noqa: BLE001
 if data.empty:
     st.warning(
         f"مفيش بيانات للرمز {ticker} على فريم {tf_name}. "
-        "جرّب فريم تاني، أو تأكد من الرمز. بيانات الفريمات القصيرة "
-        "بتكون ناقصة لبعض الأسهم قليلة التداول على Yahoo."
+        "جرّب فريم تاني. بعض الأسهم قليلة التداول مش متاحة على Yahoo "
+        "أو بيانات فريماتها القصيرة ناقصة."
     )
     st.stop()
 
@@ -168,7 +435,6 @@ fig.add_trace(
     col=1,
 )
 
-# محور نصي (category) عشان نتخلص من فراغات الإجازات وساعات إغلاق السوق
 fig.update_xaxes(type="category", nticks=6, tickangle=0, rangeslider_visible=False)
 fig.update_yaxes(side="right")
 fig.update_layout(
