@@ -18,7 +18,7 @@ st.markdown(
       .stApp { direction: rtl; }
       .block-container { padding: 0.8rem 0.5rem 1rem 0.5rem; }
 
-      /* التقسيمة: قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
+      /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
       .st-key-main { direction: ltr; }
       .st-key-main div[data-testid="stHorizontalBlock"] {
         flex-wrap: nowrap !important; gap: 0.4rem !important;
@@ -36,20 +36,21 @@ st.markdown(
       .st-key-chart { direction: rtl; }
       div[data-testid="stPlotlyChart"] { direction: ltr; }
 
-      /* شكل قائمة الأسهم */
-      .st-key-wl [data-testid="stRadio"] label > div:first-of-type { display: none; }
-      .st-key-wl [data-testid="stRadio"] label {
-        padding: 3px 2px; margin: 0; width: 100%; border-radius: 6px;
-        justify-content: center;
+      /* أزرار قائمة الأسهم */
+      .st-key-wl [data-testid="stVerticalBlock"] { gap: 2px; }
+      .st-key-wl .stButton, .st-key-wl [data-testid="stButton"] { width: 100%; }
+      .st-key-wl button {
+        width: 100%; min-height: 0; padding: 3px 2px; border: none;
+        background: transparent;
       }
-      .st-key-wl [data-testid="stRadio"] label p {
+      .st-key-wl button p {
         white-space: pre-line; text-align: center; font-size: 0.78rem;
         line-height: 1.2; margin: 0;
       }
-      .st-key-wl [data-testid="stRadio"] label:has(input:checked) {
+      .st-key-wl button[kind="primary"],
+      .st-key-wl [data-testid="stBaseButton-primary"] {
         background: rgba(128, 128, 128, 0.30);
       }
-      .st-key-wl [data-testid="stRadio"] [role="radiogroup"] { gap: 1px; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -355,6 +356,7 @@ TIMEFRAMES = {
 
 UP = "#26a69a"
 DOWN = "#ef5350"
+MAX_CANDLES = 1500  # أقصى عدد شموع نحمّله في الشارت (للسرعة)
 
 
 @st.cache_data(ttl=300, show_spinner="جاري تحميل الأسعار...")
@@ -419,6 +421,9 @@ def fmt(sym: str) -> str:
     return f"{sym}\n:{color}[{pct:+.2f}%]"
 
 
+if "sym" not in st.session_state:
+    st.session_state["sym"] = SYMBOLS[0]
+
 # ---------------------------------------------------------------- الواجهة
 with st.container(key="main"):
     left, right = st.columns([1, 6])
@@ -427,13 +432,15 @@ with st.container(key="main"):
     with left:
         list_height = int(st.session_state.get("h", 650)) + 110
         with st.container(key="wl", height=list_height):
-            sel = st.radio(
-                "الأسهم",
-                SYMBOLS,
-                key="sym",
-                format_func=fmt,
-                label_visibility="collapsed",
-            )
+            for s in SYMBOLS:
+                is_sel = s == st.session_state["sym"]
+                if st.button(
+                    fmt(s), key=f"b_{s}", type="primary" if is_sel else "secondary"
+                ):
+                    st.session_state["sym"] = s
+                    st.rerun()
+
+    sel = st.session_state["sym"]
 
     # ---------- اليمين: الشارت
     with right:
@@ -458,11 +465,9 @@ with st.container(key="main"):
             )
             interval, period, date_fmt = TIMEFRAMES[tf_name]
 
-            settings = st.expander("⚙️ تحكم في الشارت (عرض الشموع، الارتفاع، الإزاحة)")
-            with settings:
+            with st.expander("⚙️ إعدادات الشارت"):
                 n_view = st.slider(
-                    "عدد الشموع الظاهرة (أقل = شموع أعرض)",
-                    10, 400, 100, step=5, key="nview",
+                    "عدد الشموع في الشاشة عند الفتح", 10, 400, 100, step=5, key="nview"
                 )
                 chart_h = st.slider("ارتفاع الشارت", 400, 1200, 650, step=50, key="h")
                 if st.button("🔄 تحديث الأسعار"):
@@ -483,24 +488,14 @@ with st.container(key="main"):
                 )
                 st.stop()
 
+            data = data.tail(MAX_CANDLES)
             total = len(data)
-            max_shift = max(0, total - n_view)
-            with settings:
-                if max_shift > 0:
-                    shift = st.slider(
-                        "إزاحة للخلف (عدد الشموع)", 0, max_shift, 0, key="shift"
-                    )
-                else:
-                    shift = 0
+            n_view = min(n_view, total)
+            view = data.iloc[-n_view:]
 
-            end = total - shift
-            start = max(0, end - n_view)
-            df = data.iloc[start:end]
-
-            last = df["Close"].iloc[-1]
+            last = data["Close"].iloc[-1]
             info = WL.get(symbol)
-            title = NAMES.get(symbol, symbol)
-            head = f"**{symbol}** — {title}"
+            head = f"**{symbol}** — {NAMES.get(symbol, symbol)}"
             if info and info[1] is not None:
                 color = "green" if info[1] > 0 else "red" if info[1] < 0 else "gray"
                 day = f" · التغير اليومي: :{color}[{info[1]:+.2f}%]"
@@ -508,11 +503,11 @@ with st.container(key="main"):
                 day = ""
             st.markdown(
                 f"{head}  \nآخر سعر: **{last:,.2f}**{day} · "
-                f"آخر شمعة: {df.index[-1].strftime(date_fmt)}"
+                f"آخر شمعة: {data.index[-1].strftime(date_fmt)}"
             )
 
-            # ---------- الشارت
-            x = df.index.strftime(date_fmt)
+            # ---------- الشارت (كل التاريخ، والعرض الأول على آخر n_view شمعة)
+            x = data.index.strftime(date_fmt)
             fig = make_subplots(
                 rows=2,
                 cols=1,
@@ -523,10 +518,10 @@ with st.container(key="main"):
             fig.add_trace(
                 go.Candlestick(
                     x=x,
-                    open=df["Open"],
-                    high=df["High"],
-                    low=df["Low"],
-                    close=df["Close"],
+                    open=data["Open"],
+                    high=data["High"],
+                    low=data["Low"],
+                    close=data["Close"],
                     increasing_line_color=UP,
                     decreasing_line_color=DOWN,
                     increasing_fillcolor=UP,
@@ -536,16 +531,27 @@ with st.container(key="main"):
                 row=1,
                 col=1,
             )
-            vol_colors = np.where(df["Close"] >= df["Open"], UP, DOWN)
+            vol_colors = np.where(data["Close"] >= data["Open"], UP, DOWN)
             fig.add_trace(
-                go.Bar(x=x, y=df["Volume"], marker_color=vol_colors, name="الحجم"),
+                go.Bar(x=x, y=data["Volume"], marker_color=vol_colors, name="الحجم"),
                 row=2,
                 col=1,
             )
+
+            lo, hi = float(view["Low"].min()), float(view["High"].max())
+            pad = (hi - lo) * 0.06 or hi * 0.02
+            vmax = float(view["Volume"].max())
+
             fig.update_xaxes(
-                type="category", nticks=5, tickangle=0, rangeslider_visible=False
+                type="category",
+                nticks=5,
+                tickangle=0,
+                rangeslider_visible=False,
+                range=[total - n_view - 0.5, total + 2.5],
             )
             fig.update_yaxes(side="right")
+            fig.update_yaxes(range=[lo - pad, hi + pad], row=1, col=1)
+            fig.update_yaxes(range=[0, vmax * 1.15 if vmax > 0 else 1], row=2, col=1)
             fig.update_layout(
                 height=chart_h,
                 margin=dict(l=0, r=0, t=10, b=0),
@@ -556,10 +562,15 @@ with st.container(key="main"):
             st.plotly_chart(
                 fig,
                 use_container_width=True,
-                config={"scrollZoom": True, "displaylogo": False},
+                config={
+                    "scrollZoom": True,
+                    "displaylogo": False,
+                    "displayModeBar": False,
+                    "doubleClick": "reset",
+                },
             )
 
             st.caption(
                 f"الرمز: {ticker} • المصدر: Yahoo Finance (متأخر حوالي 15 دقيقة، وغير رسمي) "
-                "• التوقيت: القاهرة • التغير في القائمة = إغلاق اليوم مقابل إغلاق اليوم السابق"
+                "• التوقيت: القاهرة • التغير في القائمة = إغلاق اليوم مقابل اليوم السابق"
             )
