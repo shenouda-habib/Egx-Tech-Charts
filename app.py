@@ -15,8 +15,16 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+      /* إخفاء الشريط العلوي (النقط التلاتة وأيقونة GitHub وFork) */
+      header[data-testid="stHeader"], .stAppHeader,
+      [data-testid="stToolbar"], [data-testid="stAppToolbar"],
+      [data-testid="stMainMenu"], [data-testid="stAppDeployButton"],
+      [data-testid="stDecoration"], #MainMenu, footer {
+        display: none !important; visibility: hidden !important;
+      }
+
       .stApp { direction: rtl; }
-      .block-container { padding: 0.6rem 0.5rem 0.8rem 0.5rem; }
+      .block-container { padding: 1rem 0.5rem 0.8rem 0.5rem; }
 
       /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
       .st-key-main { direction: ltr; }
@@ -48,7 +56,8 @@ st.markdown(
       }
 
       /* أزرار قائمة الأسهم */
-      .st-key-wl [data-testid="stVerticalBlock"] { gap: 2px; }
+      .st-key-wl { padding-top: 4px; }
+      .st-key-wl [data-testid="stVerticalBlock"] { gap: 2px; padding-top: 4px; }
       .st-key-wl .stButton, .st-key-wl [data-testid="stButton"] { width: 100%; }
       .st-key-wl button {
         width: 100%; min-height: 0; padding: 3px 2px; border: none;
@@ -584,3 +593,11 @@ with st.container(key="main"):
         with right:
             with st.container(key="chart"):
                 draw_panel()
+
+# رابط تعديل الكود في آخر الصفحة
+st.markdown(
+    "<div style='text-align:center; font-size:0.7rem; opacity:0.55; padding:8px 0 2px 0;'>"
+    "<a href='https://github.com/shenouda-habib/Egx-Tech-Charts/edit/main/app.py' "
+    "target='_blank' style='color:inherit;'>تعديل الكود ✏️</a></div>",
+    unsafe_allow_html=True,
+)
