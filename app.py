@@ -362,15 +362,16 @@ for line in RAW_STOCKS.strip().splitlines():
     NAMES[sym] = AR_NAMES.get(sym) or en
 
 # ---------------------------------------------------------------- الفريمات
+# التاريخ في سطرين (فوق: اليوم/الشهر، تحت: السنة أو الساعة) عشان نحط تواريخ أكتر
 TIMEFRAMES = {
     "دقيقة": ("1m", "7d", "%d/%m<br>%H:%M"),
     "5 د": ("5m", "60d", "%d/%m<br>%H:%M"),
     "15 د": ("15m", "60d", "%d/%m<br>%H:%M"),
     "30 د": ("30m", "60d", "%d/%m<br>%H:%M"),
     "ساعة": ("1h", "730d", "%d/%m<br>%H:%M"),
-    "يومي": ("1d", "max", "%d/%m/%y"),
-    "أسبوعي": ("1wk", "max", "%d/%m/%y"),
-    "شهري": ("1mo", "max", "%m/%y"),
+    "يومي": ("1d", "max", "%d/%m<br>%Y"),
+    "أسبوعي": ("1wk", "max", "%d/%m<br>%Y"),
+    "شهري": ("1mo", "max", "%m<br>%Y"),
 }
 
 UP = "#26a69a"
@@ -492,7 +493,8 @@ CHART_TEMPLATE = """
     return;
   }
 
-  // يخلّي الشارت يملا الشاشة (ارتفاع الصفحة ناقص أزرار الأسفل)
+  // يخلّي الشارت يملا الشاشة (ارتفاع الصفحة ناقص أزرار الأسفل)،
+  // ويصغّر المساحة اللي حاجزاها الصفحة للشارت معاه
   function fit() {
     try {
       var ph = window.parent.innerHeight;
@@ -503,6 +505,12 @@ CHART_TEMPLATE = """
       var h = Math.max(300, Math.floor(ph - top - __RESERVE__));
       fe.style.height = h + 'px';
       gd.style.height = h + 'px';
+      var box = fe.closest('[data-testid="stElementContainer"], .element-container, .stElementContainer');
+      if (box) box.style.height = h + 'px';
+      var par = fe.parentElement;
+      if (par && par !== box && par.tagName === 'DIV' && par.style && par.style.height) {
+        par.style.height = h + 'px';
+      }
     } catch (e) { /* نستخدم الارتفاع الاحتياطي */ }
   }
   fit();
@@ -516,11 +524,18 @@ CHART_TEMPLATE = """
   });
   var vcol = idx.map(function (i) { return D.c[i] >= D.o[i] ? D.up : D.down; });
   var fg = D.dark ? '#cfcfcf' : '#333333';
-  var grid = D.dark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.10)';
+  var grid = D.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
   var x0 = [n - nview - 0.5, n + 2.5];
   var vscale = 1;
 
-  // يحسب مدى السعر والحجم وتواريخ المحور حسب الشموع الظاهرة
+  function niceStep(raw) {
+    var p = Math.pow(10, Math.floor(Math.log10(raw)));
+    var f = raw / p;
+    var s = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
+    return s * p;
+  }
+
+  // يحسب مدى السعر والحجم وأرقام السعر والتواريخ حسب الشموع الظاهرة
   function compute(r) {
     var lo = Math.max(0, Math.ceil(r[0]));
     var hi = Math.min(n - 1, Math.floor(r[1]));
@@ -535,12 +550,31 @@ CHART_TEMPLATE = """
     var half = (mx - mn) / 2;
     if (!(half > 0)) half = Math.abs(mid) * 0.01 || 1;
     half = half * 1.08 / vscale;
-    var k = 4, tv = [], tt = [];
+    var ya = mid - half, yb = mid + half;
+
+    // أرقام السعر: رقم تقريباً كل 30 بكسل
+    var H = gd.clientHeight || 500;
+    var plotH = Math.max(120, (H - 76) * 0.74);
+    var N = Math.max(5, Math.floor(plotH / 30));
+    var step = niceStep((yb - ya) / N);
+    var ytv = [];
+    for (var q = Math.ceil(ya / step); q * step <= yb; q++) {
+      ytv.push(Math.round(q * step * 1e6) / 1e6);
+      if (ytv.length > 60) break;
+    }
+
+    // أرقام التاريخ: تاريخ تقريباً كل 42 بكسل
+    var W = (gd.clientWidth || 330) - 50;
+    var k = Math.max(4, Math.floor(W / 42));
+    var tv = [], tt = [];
     for (var j = 0; j < k; j++) {
       var p = lo + Math.round((hi - lo) * (j + 0.5) / k);
       if (tv.indexOf(p) < 0) { tv.push(p); tt.push(D.x[p]); }
     }
-    return { yr: [mid - half, mid + half], y2r: [0, vm > 0 ? vm * 1.15 : 1], tv: tv, tt: tt };
+    return {
+      yr: [ya, yb], ytv: ytv,
+      y2r: [0, vm > 0 ? vm * 1.15 : 1], tv: tv, tt: tt
+    };
   }
 
   var init = compute(x0);
@@ -561,7 +595,7 @@ CHART_TEMPLATE = """
   var layout = {
     paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
     font: { color: fg, size: 10 },
-    margin: { l: 4, r: 44, t: 6, b: 34 },
+    margin: { l: 4, r: 46, t: 36, b: 40 },
     showlegend: false, dragmode: 'pan', hovermode: 'x',
     xaxis: {
       domain: [0, 1], anchor: 'y2', range: x0, rangeslider: { visible: false },
@@ -570,11 +604,13 @@ CHART_TEMPLATE = """
     },
     yaxis: {
       domain: [0.26, 1], anchor: 'x', side: 'right', fixedrange: true,
-      gridcolor: grid, zeroline: false, range: init ? init.yr : undefined
+      gridcolor: grid, zeroline: false, range: init ? init.yr : undefined,
+      tickmode: 'array', tickvals: init ? init.ytv : []
     },
     yaxis2: {
       domain: [0, 0.22], anchor: 'x', side: 'right', fixedrange: true,
-      gridcolor: grid, zeroline: false, tickformat: '.2s', range: init ? init.y2r : undefined
+      gridcolor: grid, zeroline: false, tickformat: '.2s', nticks: 3,
+      range: init ? init.y2r : undefined
     }
   };
 
@@ -597,7 +633,7 @@ CHART_TEMPLATE = """
     var c = compute(rangeFrom(ev));
     if (!c) return;
     Plotly.relayout(gd, {
-      'yaxis.range': c.yr, 'yaxis2.range': c.y2r,
+      'yaxis.range': c.yr, 'yaxis.tickvals': c.ytv, 'yaxis2.range': c.y2r,
       'xaxis.tickvals': c.tv, 'xaxis.ticktext': c.tt
     });
   }
@@ -626,7 +662,7 @@ CHART_TEMPLATE = """
 
   window.addEventListener('resize', function () {
     fit();
-    try { Plotly.Plots.resize(gd); } catch (e) {}
+    try { Plotly.Plots.resize(gd); refit(null); } catch (e) {}
   });
 })();
 </script>
@@ -651,7 +687,7 @@ def build_chart_html(data: pd.DataFrame, date_fmt: str) -> str:
     }
     html = CHART_TEMPLATE.replace("__DATA__", json.dumps(payload))
     html = html.replace("__H__", str(FALLBACK_H))
-    html = html.replace("__RESERVE__", "140")
+    html = html.replace("__RESERVE__", "145")
     html = html.replace("__FG__", "#cfcfcf" if dark else "#333333")
     return html
 
