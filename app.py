@@ -24,8 +24,7 @@ st.markdown(
       }
 
       .stApp { direction: rtl; }
-      /* مسافة صغيرة تحت عشان أيقونة Streamlit ما تغطيش الأزرار */
-      .block-container { padding: 0.8rem 0.5rem 3.5rem 0.5rem; }
+      .block-container { padding: 0.8rem 0.5rem 3rem 0.5rem; }
 
       /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
       .st-key-main { direction: ltr; }
@@ -44,7 +43,19 @@ st.markdown(
       }
       .st-key-chart { direction: rtl; }
 
-      /* صف الأزرار الصغيرة تحت الشارت */
+      /* الشارت يملا الشاشة: الصفحة نفسها بتحدد ارتفاعه */
+      .st-key-chart iframe {
+        height: calc(100vh - 210px) !important;
+        height: calc(100dvh - 210px) !important;
+        min-height: 300px !important;
+      }
+      .st-key-chart div:has(> iframe),
+      .st-key-chart [data-testid="stElementContainer"]:has(iframe) {
+        height: auto !important;
+      }
+
+      /* صف الأزرار الصغيرة تحت الشارت (على الشمال بعيد عن أيقونة Streamlit) */
+      .st-key-ctrl { direction: ltr; }
       .st-key-main .st-key-ctrl div[data-testid="stColumn"]:first-child,
       .st-key-main .st-key-ctrl div[data-testid="column"]:first-child,
       .st-key-main .st-key-ctrl div[data-testid="stColumn"]:last-child,
@@ -378,7 +389,7 @@ UP = "#26a69a"
 DOWN = "#ef5350"
 MAX_CANDLES = 1500  # أقصى عدد شموع نحمّله في الشارت (للسرعة)
 N_VIEW = 100  # عدد الشموع الظاهرة عند فتح الشارت
-FALLBACK_H = 600  # ارتفاع احتياطي لو الحساب التلقائي ما اشتغلش
+FALLBACK_H = 600  # ارتفاع احتياطي (الصفحة بتغيّره حسب الشاشة)
 LIST_H = 640  # ارتفاع قائمة الأسهم
 
 
@@ -493,26 +504,8 @@ CHART_TEMPLATE = """
     return;
   }
 
-  // يخلّي الشارت يملا الشاشة (ارتفاع الصفحة ناقص أزرار الأسفل)،
-  // ويصغّر المساحة اللي حاجزاها الصفحة للشارت معاه
-  function fit() {
-    try {
-      var ph = window.parent.innerHeight;
-      var fe = window.frameElement;
-      var top = fe.getBoundingClientRect().top;
-      var m = window.parent.document.querySelector('[data-testid="stMain"]');
-      if (m) top += m.scrollTop;
-      var h = Math.max(300, Math.floor(ph - top - __RESERVE__));
-      fe.style.height = h + 'px';
-      gd.style.height = h + 'px';
-      var box = fe.closest('[data-testid="stElementContainer"], .element-container, .stElementContainer');
-      if (box) box.style.height = h + 'px';
-      var par = fe.parentElement;
-      if (par && par !== box && par.tagName === 'DIV' && par.style && par.style.height) {
-        par.style.height = h + 'px';
-      }
-    } catch (e) { /* نستخدم الارتفاع الاحتياطي */ }
-  }
+  // الشارت ياخد ارتفاع الإطار اللي الصفحة حددتهوله
+  function fit() { gd.style.height = window.innerHeight + 'px'; }
   fit();
 
   var n = D.o.length;
@@ -525,20 +518,46 @@ CHART_TEMPLATE = """
   var vcol = idx.map(function (i) { return D.c[i] >= D.o[i] ? D.up : D.down; });
   var fg = D.dark ? '#cfcfcf' : '#333333';
   var grid = D.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
-  var x0 = [n - nview - 0.5, n + 2.5];
+
+  // حالة العرض: مدى الشموع الظاهرة، وتكبير السعر، وإزاحته رأسياً
+  var xr = [n - nview - 0.5, n + 2.5];
   var vscale = 1;
+  var yfrac = 0;
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
   function niceStep(raw) {
     var p = Math.pow(10, Math.floor(Math.log10(raw)));
     var f = raw / p;
-    var s = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
+    var c = [1, 2, 2.5, 5, 10];
+    var s = 1;
+    for (var i = 0; i < c.length; i++) { if (c[i] <= f * 1.3) s = c[i]; }
     return s * p;
   }
 
-  // يحسب مدى السعر والحجم وأرقام السعر والتواريخ حسب الشموع الظاهرة
-  function compute(r) {
-    var lo = Math.max(0, Math.ceil(r[0]));
-    var hi = Math.min(n - 1, Math.floor(r[1]));
+  function plotW() {
+    var l = gd._fullLayout;
+    return (l && l.xaxis && l.xaxis._length) || Math.max(100, gd.clientWidth - 54);
+  }
+  function plotH() {
+    var l = gd._fullLayout;
+    return (l && l.yaxis && l.yaxis._length) || Math.max(100, (gd.clientHeight - 78) * 0.74);
+  }
+  function plotLeft() {
+    var l = gd._fullLayout;
+    return (l && l.xaxis && l.xaxis._offset) || 4;
+  }
+
+  function clampX() {
+    var d;
+    if (xr[1] > n + 3) { d = xr[1] - (n + 3); xr[0] -= d; xr[1] -= d; }
+    if (xr[0] < -3) { d = -3 - xr[0]; xr[0] += d; xr[1] += d; }
+  }
+
+  // يحسب كل حاجة من حالة العرض الحالية
+  function compute() {
+    var lo = Math.max(0, Math.ceil(xr[0]));
+    var hi = Math.min(n - 1, Math.floor(xr[1]));
     if (hi < lo) return null;
     var mn = Infinity, mx = -Infinity, vm = 0;
     for (var i = lo; i <= hi; i++) {
@@ -546,26 +565,23 @@ CHART_TEMPLATE = """
       if (D.h[i] > mx) mx = D.h[i];
       if (D.v[i] > vm) vm = D.v[i];
     }
-    var mid = (mn + mx) / 2;
-    var half = (mx - mn) / 2;
-    if (!(half > 0)) half = Math.abs(mid) * 0.01 || 1;
-    half = half * 1.08 / vscale;
-    var ya = mid - half, yb = mid + half;
+    var R = mx - mn;
+    if (!(R > 0)) R = Math.abs(mx) * 0.02 || 1;
+    var a = mn - 0.06 * R, b = mx + 0.14 * R;
+    var c = (a + b) / 2, hh = (b - a) / 2 / vscale;
+    var ya = c - hh + yfrac * 2 * hh, yb = ya + 2 * hh;
 
-    // أرقام السعر: رقم تقريباً كل 30 بكسل
-    var H = gd.clientHeight || 500;
-    var plotH = Math.max(120, (H - 76) * 0.74);
-    var N = Math.max(5, Math.floor(plotH / 30));
+    // أرقام السعر: رقم تقريباً كل 26 بكسل
+    var N = Math.max(5, Math.floor(plotH() / 26));
     var step = niceStep((yb - ya) / N);
     var ytv = [];
     for (var q = Math.ceil(ya / step); q * step <= yb; q++) {
       ytv.push(Math.round(q * step * 1e6) / 1e6);
-      if (ytv.length > 60) break;
+      if (ytv.length > 80) break;
     }
 
-    // أرقام التاريخ: تاريخ تقريباً كل 42 بكسل
-    var W = (gd.clientWidth || 330) - 50;
-    var k = Math.max(4, Math.floor(W / 42));
+    // أرقام التاريخ: تاريخ تقريباً كل 36 بكسل
+    var k = Math.max(4, Math.floor(plotW() / 36));
     var tv = [], tt = [];
     for (var j = 0; j < k; j++) {
       var p = lo + Math.round((hi - lo) * (j + 0.5) / k);
@@ -577,7 +593,7 @@ CHART_TEMPLATE = """
     };
   }
 
-  var init = compute(x0);
+  var init = compute();
 
   var traces = [
     {
@@ -594,18 +610,18 @@ CHART_TEMPLATE = """
 
   var layout = {
     paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
-    font: { color: fg, size: 10 },
-    margin: { l: 4, r: 46, t: 36, b: 40 },
-    showlegend: false, dragmode: 'pan', hovermode: 'x',
+    font: { color: fg, size: 11 },
+    margin: { l: 4, r: 50, t: 36, b: 42 },
+    showlegend: false, dragmode: false, hovermode: 'x',
     xaxis: {
-      domain: [0, 1], anchor: 'y2', range: x0, rangeslider: { visible: false },
+      domain: [0, 1], anchor: 'y2', range: xr, rangeslider: { visible: false },
       showgrid: false, zeroline: false, tickmode: 'array',
       tickvals: init ? init.tv : [], ticktext: init ? init.tt : [], tickangle: 0
     },
     yaxis: {
       domain: [0.26, 1], anchor: 'x', side: 'right', fixedrange: true,
       gridcolor: grid, zeroline: false, range: init ? init.yr : undefined,
-      tickmode: 'array', tickvals: init ? init.ytv : []
+      tickmode: 'array', tickvals: init ? init.ytv : [], tickformat: ',.2~f'
     },
     yaxis2: {
       domain: [0, 0.22], anchor: 'x', side: 'right', fixedrange: true,
@@ -616,53 +632,138 @@ CHART_TEMPLATE = """
 
   var config = {
     responsive: true, displayModeBar: false, displaylogo: false,
-    scrollZoom: true, doubleClick: false
+    scrollZoom: false, doubleClick: false
   };
 
-  function hasX(ev) {
-    return ev && (ev['xaxis.range[0]'] !== undefined ||
-                  ev['xaxis.range'] !== undefined ||
-                  ev['xaxis.autorange'] !== undefined);
-  }
-  function rangeFrom(ev) {
-    if (ev && ev['xaxis.range[0]'] !== undefined) return [ev['xaxis.range[0]'], ev['xaxis.range[1]']];
-    if (ev && ev['xaxis.range']) return ev['xaxis.range'];
-    return gd._fullLayout.xaxis.range;
-  }
-  function refit(ev) {
-    var c = compute(rangeFrom(ev));
+  var pending = false;
+  function draw() {
+    var c = compute();
     if (!c) return;
     Plotly.relayout(gd, {
-      'yaxis.range': c.yr, 'yaxis.tickvals': c.ytv, 'yaxis2.range': c.y2r,
+      'xaxis.range': [xr[0], xr[1]],
+      'yaxis.range': c.yr, 'yaxis.tickvals': c.ytv,
+      'yaxis2.range': c.y2r,
       'xaxis.tickvals': c.tv, 'xaxis.ticktext': c.tt
     });
   }
-
-  // تكبير/تصغير أفقي (المسافة بين الشموع): آخر شمعة تفضل ثابتة
-  function zoomX(f) {
-    var r = gd._fullLayout.xaxis.range;
-    var w = r[1] - r[0];
-    var nw = Math.min(Math.max(w * f, 8), n + 6);
-    Plotly.relayout(gd, { 'xaxis.range[0]': r[1] - nw, 'xaxis.range[1]': r[1] });
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; draw(); });
   }
 
-  Plotly.newPlot(gd, traces, layout, config).then(function () {
-    // بعد ما يرفع إصبعه من على الشارت، نظبط السعر على الشموع الظاهرة
-    gd.on('plotly_relayout', function (ev) { if (hasX(ev)) refit(ev); });
-  });
+  Plotly.newPlot(gd, traces, layout, config);
 
-  document.getElementById('hplus').addEventListener('click', function () { zoomX(1 / 1.3); });
-  document.getElementById('hminus').addEventListener('click', function () { zoomX(1.3); });
+  // ---------- الحركة باللمس
+  function panX(dx) {
+    var w = xr[1] - xr[0];
+    var d = dx * w / plotW();
+    xr = [xr[0] - d, xr[1] - d];
+    clampX();
+    schedule();
+  }
+  function panY(dy) {
+    yfrac = clamp(yfrac + dy / plotH(), -2, 2);
+    schedule();
+  }
+  // ratio أكبر من 1 = تصغير (الشموع تضيق)، أقل من 1 = تكبير
+  function zoomAt(ratio, clientX) {
+    var w = xr[1] - xr[0];
+    var nw = clamp(w * ratio, 8, n + 6);
+    var rect = gd.getBoundingClientRect();
+    var a = clamp((clientX - rect.left - plotLeft()) / plotW(), 0, 1);
+    var xa = xr[0] + a * w;
+    xr = [xa - a * nw, xa + (1 - a) * nw];
+    clampX();
+    schedule();
+  }
+
+  var ptrs = {};
+  var mode = null, lock = null;
+  var sx = 0, sy = 0, lx = 0, ly = 0, pd = 0;
+
+  function ids() { return Object.keys(ptrs); }
+  function pdist() {
+    var k = ids();
+    if (k.length < 2) return 0;
+    var a = ptrs[k[0]], b = ptrs[k[1]];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  function pmidX() {
+    var k = ids();
+    return (ptrs[k[0]].x + ptrs[k[1]].x) / 2;
+  }
+
+  gd.addEventListener('pointerdown', function (e) {
+    ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+    try { gd.setPointerCapture(e.pointerId); } catch (err) {}
+    var c = ids().length;
+    if (c === 1) { mode = 'drag'; lock = null; sx = lx = e.clientX; sy = ly = e.clientY; }
+    else if (c === 2) { mode = 'pinch'; pd = pdist(); }
+  }, true);
+
+  gd.addEventListener('pointermove', function (e) {
+    if (!ptrs[e.pointerId]) return;
+    ptrs[e.pointerId].x = e.clientX;
+    ptrs[e.pointerId].y = e.clientY;
+    var c = ids().length;
+    if (mode === 'drag' && c === 1) {
+      if (!lock) {
+        var tx = e.clientX - sx, ty = e.clientY - sy;
+        if (Math.abs(tx) < 6 && Math.abs(ty) < 6) return;
+        lock = Math.abs(tx) >= Math.abs(ty) ? 'x' : 'y';
+        lx = e.clientX; ly = e.clientY;
+        return;
+      }
+      var dx = e.clientX - lx, dy = e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+      if (lock === 'x') panX(dx); else panY(dy);
+    } else if (mode === 'pinch' && c === 2) {
+      var d = pdist();
+      if (pd > 0 && d > 0) zoomAt(pd / d, pmidX());
+      pd = d;
+    }
+  }, true);
+
+  function endPtr(e) {
+    delete ptrs[e.pointerId];
+    var k = ids();
+    if (k.length === 0) { mode = null; lock = null; }
+    else if (k.length === 1) {
+      mode = 'drag'; lock = null;
+      sx = lx = ptrs[k[0]].x; sy = ly = ptrs[k[0]].y;
+    }
+  }
+  gd.addEventListener('pointerup', endPtr, true);
+  gd.addEventListener('pointercancel', endPtr, true);
+
+  // عجلة الماوس (للكمبيوتر)
+  gd.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX);
+  }, { passive: false });
+
+  // ---------- الأزرار الأربعة
+  function zoomBtn(f) {
+    var w = xr[1] - xr[0];
+    var nw = clamp(w * f, 8, n + 6);
+    xr = [xr[1] - nw, xr[1]];   // آخر شمعة تفضل ثابتة
+    clampX();
+    schedule();
+  }
+  document.getElementById('hplus').addEventListener('click', function () { zoomBtn(1 / 1.3); });
+  document.getElementById('hminus').addEventListener('click', function () { zoomBtn(1.3); });
   document.getElementById('vplus').addEventListener('click', function () {
-    vscale = Math.min(8, vscale * 1.25); refit(null);
+    vscale = Math.min(8, vscale * 1.25); schedule();
   });
   document.getElementById('vminus').addEventListener('click', function () {
-    vscale = Math.max(0.4, vscale / 1.25); refit(null);
+    vscale = Math.max(0.4, vscale / 1.25); schedule();
   });
 
   window.addEventListener('resize', function () {
     fit();
-    try { Plotly.Plots.resize(gd); refit(null); } catch (e) {}
+    try { Plotly.Plots.resize(gd); } catch (e) {}
+    schedule();
   });
 })();
 </script>
@@ -687,7 +788,6 @@ def build_chart_html(data: pd.DataFrame, date_fmt: str) -> str:
     }
     html = CHART_TEMPLATE.replace("__DATA__", json.dumps(payload))
     html = html.replace("__H__", str(FALLBACK_H))
-    html = html.replace("__RESERVE__", "145")
     html = html.replace("__FG__", "#cfcfcf" if dark else "#333333")
     return html
 
