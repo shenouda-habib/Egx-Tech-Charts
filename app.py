@@ -24,8 +24,8 @@ st.markdown(
       }
 
       .stApp { direction: rtl; }
-      /* مسافة فاضية تحت عشان أيقونة Streamlit ما تغطيش الأزرار */
-      .block-container { padding: 1rem 0.5rem 5rem 0.5rem; }
+      /* مسافة صغيرة تحت عشان أيقونة Streamlit ما تغطيش الأزرار */
+      .block-container { padding: 0.8rem 0.5rem 3.5rem 0.5rem; }
 
       /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
       .st-key-main { direction: ltr; }
@@ -377,6 +377,8 @@ UP = "#26a69a"
 DOWN = "#ef5350"
 MAX_CANDLES = 1500  # أقصى عدد شموع نحمّله في الشارت (للسرعة)
 N_VIEW = 100  # عدد الشموع الظاهرة عند فتح الشارت
+FALLBACK_H = 600  # ارتفاع احتياطي لو الحساب التلقائي ما اشتغلش
+LIST_H = 640  # ارتفاع قائمة الأسهم
 
 
 @st.cache_data(ttl=300, show_spinner="جاري تحميل الأسعار...")
@@ -476,9 +478,10 @@ CHART_TEMPLATE = """
 <body>
 <div id="c"></div>
 <div class="btns">
+  <button id="hplus">&#8596;+</button>
+  <button id="hminus">&#8596;&minus;</button>
   <button id="vplus">&#8597;+</button>
   <button id="vminus">&#8597;&minus;</button>
-  <button id="reset">&#10226;</button>
 </div>
 <script>
 (function () {
@@ -488,6 +491,22 @@ CHART_TEMPLATE = """
     gd.innerHTML = '<p style="color:#999;font:14px sans-serif;padding:12px">تعذّر تحميل مكتبة الرسم. تأكد من الاتصال بالإنترنت.</p>';
     return;
   }
+
+  // يخلّي الشارت يملا الشاشة (ارتفاع الصفحة ناقص أزرار الأسفل)
+  function fit() {
+    try {
+      var ph = window.parent.innerHeight;
+      var fe = window.frameElement;
+      var top = fe.getBoundingClientRect().top;
+      var m = window.parent.document.querySelector('[data-testid="stMain"]');
+      if (m) top += m.scrollTop;
+      var h = Math.max(300, Math.floor(ph - top - __RESERVE__));
+      fe.style.height = h + 'px';
+      gd.style.height = h + 'px';
+    } catch (e) { /* نستخدم الارتفاع الاحتياطي */ }
+  }
+  fit();
+
   var n = D.o.length;
   var nview = Math.min(D.nview, n);
   var idx = D.o.map(function (_, i) { return i; });
@@ -583,20 +602,31 @@ CHART_TEMPLATE = """
     });
   }
 
+  // تكبير/تصغير أفقي (المسافة بين الشموع): آخر شمعة تفضل ثابتة
+  function zoomX(f) {
+    var r = gd._fullLayout.xaxis.range;
+    var w = r[1] - r[0];
+    var nw = Math.min(Math.max(w * f, 8), n + 6);
+    Plotly.relayout(gd, { 'xaxis.range[0]': r[1] - nw, 'xaxis.range[1]': r[1] });
+  }
+
   Plotly.newPlot(gd, traces, layout, config).then(function () {
     // بعد ما يرفع إصبعه من على الشارت، نظبط السعر على الشموع الظاهرة
     gd.on('plotly_relayout', function (ev) { if (hasX(ev)) refit(ev); });
   });
 
+  document.getElementById('hplus').addEventListener('click', function () { zoomX(1 / 1.3); });
+  document.getElementById('hminus').addEventListener('click', function () { zoomX(1.3); });
   document.getElementById('vplus').addEventListener('click', function () {
     vscale = Math.min(8, vscale * 1.25); refit(null);
   });
   document.getElementById('vminus').addEventListener('click', function () {
     vscale = Math.max(0.4, vscale / 1.25); refit(null);
   });
-  document.getElementById('reset').addEventListener('click', function () {
-    vscale = 1;
-    Plotly.relayout(gd, { 'xaxis.range[0]': x0[0], 'xaxis.range[1]': x0[1] });
+
+  window.addEventListener('resize', function () {
+    fit();
+    try { Plotly.Plots.resize(gd); } catch (e) {}
   });
 })();
 </script>
@@ -605,7 +635,7 @@ CHART_TEMPLATE = """
 """
 
 
-def build_chart_html(data: pd.DataFrame, date_fmt: str, chart_h: int) -> str:
+def build_chart_html(data: pd.DataFrame, date_fmt: str) -> str:
     dark = st.get_option("theme.base") != "light"
     payload = {
         "x": data.index.strftime(date_fmt).tolist(),
@@ -620,7 +650,8 @@ def build_chart_html(data: pd.DataFrame, date_fmt: str, chart_h: int) -> str:
         "down": DOWN,
     }
     html = CHART_TEMPLATE.replace("__DATA__", json.dumps(payload))
-    html = html.replace("__H__", str(chart_h))
+    html = html.replace("__H__", str(FALLBACK_H))
+    html = html.replace("__RESERVE__", "140")
     html = html.replace("__FG__", "#cfcfcf" if dark else "#333333")
     return html
 
@@ -628,7 +659,6 @@ def build_chart_html(data: pd.DataFrame, date_fmt: str, chart_h: int) -> str:
 # ---------------------------------------------------------------- لوحة الشارت
 def draw_panel():
     tf_name = st.session_state.get("tf", "يومي")
-    chart_h = int(st.session_state.get("h", 600))
     interval, period, date_fmt = TIMEFRAMES[tf_name]
     symbol = st.session_state["sym"]
     ticker = symbol + ".CA"
@@ -653,7 +683,7 @@ def draw_panel():
         )
     else:
         data = data.tail(MAX_CANDLES)
-        components.html(build_chart_html(data, date_fmt, chart_h), height=chart_h)
+        components.html(build_chart_html(data, date_fmt), height=FALLBACK_H)
 
     # أزرار صغيرة تحت الشارت
     with st.container(key="ctrl"):
@@ -666,7 +696,6 @@ def draw_panel():
                     index=5,
                     key="tf",
                 )
-                st.slider("ارتفاع الشارت", 400, 1000, 600, step=50, key="h")
                 if st.button("🔄 تحديث الأسعار"):
                     st.cache_data.clear()
                     st.rerun()
@@ -687,8 +716,7 @@ with st.container(key="main"):
         left, right = st.columns([1, 6])
 
         with left:
-            list_height = int(st.session_state.get("h", 600)) + 100
-            with st.container(key="wl", height=list_height):
+            with st.container(key="wl", height=LIST_H):
                 for s in SYMBOLS:
                     is_sel = s == st.session_state["sym"]
                     if st.button(
