@@ -1,21 +1,13 @@
 import json
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 import yfinance as yf
-from PIL import Image
-
-# أيقونة التطبيق (لو icon.png مش موجود نستخدم 📈)
-try:
-    _ICON = Image.open(Path(__file__).parent / "icon.png")
-except Exception:  # noqa: BLE001
-    _ICON = "📈"
 
 st.set_page_config(
     page_title="البورصة",
-    page_icon=_ICON,
+    page_icon="📈",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -53,8 +45,8 @@ st.markdown(
 
       /* الشارت يملا الشاشة: الصفحة نفسها بتحدد ارتفاعه */
       .st-key-chart iframe {
-        height: calc(100vh - 210px) !important;
-        height: calc(100dvh - 210px) !important;
+        height: calc(100vh - 215px) !important;
+        height: calc(100dvh - 215px) !important;
         min-height: 300px !important;
       }
       .st-key-chart div:has(> iframe),
@@ -64,6 +56,11 @@ st.markdown(
 
       /* صف الأزرار الصغيرة تحت الشارت (على الشمال بعيد عن أيقونة Streamlit) */
       .st-key-ctrl { direction: ltr; }
+      .st-key-main .st-key-ctrl div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important; gap: 0.35rem !important;
+      }
+      .st-key-main .st-key-ctrl div[data-testid="stColumn"],
+      .st-key-main .st-key-ctrl div[data-testid="column"],
       .st-key-main .st-key-ctrl div[data-testid="stColumn"]:first-child,
       .st-key-main .st-key-ctrl div[data-testid="column"]:first-child,
       .st-key-main .st-key-ctrl div[data-testid="stColumn"]:last-child,
@@ -489,9 +486,14 @@ CHART_TEMPLATE = """
     min-width: 34px; height: 26px; border-radius: 6px;
     border: 1px solid rgba(128,128,128,0.5);
     background: rgba(128,128,128,0.18); color: __FG__;
-    font-size: 13px; line-height: 1; padding: 0 4px;
+    font: 13px sans-serif; line-height: 1; padding: 0 4px;
     touch-action: manipulation;
   }
+  .leg {
+    position: absolute; top: 8px; right: 54px; z-index: 9;
+    font: 11px sans-serif; text-align: right; pointer-events: none;
+  }
+  .leg span { margin-left: 8px; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
 </head>
@@ -503,6 +505,7 @@ CHART_TEMPLATE = """
   <button id="vplus">&#8597;+</button>
   <button id="vminus">&#8597;&minus;</button>
 </div>
+<div class="leg" id="leg"></div>
 <script>
 (function () {
   var D = __DATA__;
@@ -526,6 +529,14 @@ CHART_TEMPLATE = """
   var vcol = idx.map(function (i) { return D.c[i] >= D.o[i] ? D.up : D.down; });
   var fg = D.dark ? '#cfcfcf' : '#333333';
   var grid = D.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+  var ecol = ['#ffb300', '#42a5f5'];
+
+  // مفتاح الألوان (EMA / VP) فوق على اليمين
+  var legHtml = D.emas.map(function (e, k) {
+    return '<span style="color:' + ecol[k % 2] + '">EMA' + e.p + '</span>';
+  }).join('');
+  if (D.vp) legHtml += '<span style="color:#ffc107">VP</span>';
+  document.getElementById('leg').innerHTML = legHtml;
 
   // حالة العرض: مدى الشموع الظاهرة، وتكبير السعر، وإزاحته رأسياً
   var xr = [n - nview - 0.5, n + 2.5];
@@ -562,6 +573,36 @@ CHART_TEMPLATE = """
     if (xr[0] < -3) { d = -3 - xr[0]; xr[0] += d; xr[1] += d; }
   }
 
+  // Volume Profile: حجم التداول موزع على مستويات السعر للشموع الظاهرة
+  function vpCalc(lo, hi, mn, mx) {
+    var nb = D.vpBins;
+    var R = mx - mn;
+    if (!(R > 0)) return null;
+    var bh = R / nb;
+    var vols = [];
+    for (var z = 0; z < nb; z++) vols.push(0);
+    for (var i = lo; i <= hi; i++) {
+      var l = D.l[i], h = D.h[i], v = D.v[i];
+      if (!(v > 0)) continue;
+      var b0 = Math.min(nb - 1, Math.max(0, Math.floor((l - mn) / bh)));
+      var b1 = Math.min(nb - 1, Math.max(0, Math.floor((h - mn) / bh)));
+      if (h <= l || b0 === b1) { vols[b0] += v; continue; }
+      for (var j = b0; j <= b1; j++) {
+        var bl = mn + j * bh, bu = bl + bh;
+        var ov = Math.min(h, bu) - Math.max(l, bl);
+        if (ov > 0) vols[j] += v * ov / (h - l);
+      }
+    }
+    var mxv = 0, pj = 0;
+    for (var q = 0; q < nb; q++) { if (vols[q] > mxv) { mxv = vols[q]; pj = q; } }
+    var cs = [], col = [];
+    for (q = 0; q < nb; q++) {
+      cs.push(mn + bh * (q + 0.5));
+      col.push(q === pj ? 'rgba(255,193,7,0.55)' : 'rgba(120,144,200,0.35)');
+    }
+    return { x: vols, y: cs, w: bh * 0.9, col: col, R: (mxv > 0 ? mxv / 0.28 : 1) };
+  }
+
   // يحسب كل حاجة من حالة العرض الحالية
   function compute() {
     var lo = Math.max(0, Math.ceil(xr[0]));
@@ -573,6 +614,7 @@ CHART_TEMPLATE = """
       if (D.h[i] > mx) mx = D.h[i];
       if (D.v[i] > vm) vm = D.v[i];
     }
+    var vp = D.vp ? vpCalc(lo, hi, mn, mx) : null;
     var R = mx - mn;
     if (!(R > 0)) R = Math.abs(mx) * 0.02 || 1;
     var a = mn - 0.06 * R, b = mx + 0.14 * R;
@@ -597,24 +639,41 @@ CHART_TEMPLATE = """
     }
     return {
       yr: [ya, yb], ytv: ytv,
-      y2r: [0, vm > 0 ? vm * 1.15 : 1], tv: tv, tt: tt
+      y2r: [0, vm > 0 ? vm * 1.15 : 1], tv: tv, tt: tt, vp: vp
     };
   }
 
   var init = compute();
 
-  var traces = [
-    {
-      type: 'candlestick', x: idx, open: D.o, high: D.h, low: D.l, close: D.c,
-      increasing: { line: { color: D.up }, fillcolor: D.up },
-      decreasing: { line: { color: D.down }, fillcolor: D.down },
-      hovertext: hover, hoverinfo: 'text', xaxis: 'x', yaxis: 'y', name: ''
-    },
-    {
-      type: 'bar', x: idx, y: D.v, marker: { color: vcol },
-      hoverinfo: 'skip', xaxis: 'x', yaxis: 'y2', name: ''
-    }
-  ];
+  var traces = [];
+  var vpIdx = -1;
+  if (D.vp) {
+    var v0 = init && init.vp;
+    traces.push({
+      type: 'bar', orientation: 'h',
+      x: v0 ? v0.x : [], y: v0 ? v0.y : [], width: v0 ? v0.w : 1,
+      marker: { color: v0 ? v0.col : [] },
+      xaxis: 'x3', yaxis: 'y', hoverinfo: 'skip', name: ''
+    });
+    vpIdx = 0;
+  }
+  traces.push({
+    type: 'candlestick', x: idx, open: D.o, high: D.h, low: D.l, close: D.c,
+    increasing: { line: { color: D.up }, fillcolor: D.up },
+    decreasing: { line: { color: D.down }, fillcolor: D.down },
+    hovertext: hover, hoverinfo: 'text', xaxis: 'x', yaxis: 'y', name: ''
+  });
+  traces.push({
+    type: 'bar', x: idx, y: D.v, marker: { color: vcol },
+    hoverinfo: 'skip', xaxis: 'x', yaxis: 'y2', name: ''
+  });
+  D.emas.forEach(function (e, k) {
+    traces.push({
+      type: 'scatter', mode: 'lines', x: idx, y: e.v,
+      line: { color: ecol[k % 2], width: 1.6 },
+      connectgaps: false, hoverinfo: 'skip', xaxis: 'x', yaxis: 'y', name: ''
+    });
+  });
 
   var layout = {
     paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
@@ -637,6 +696,13 @@ CHART_TEMPLATE = """
       range: init ? init.y2r : undefined
     }
   };
+  if (D.vp) {
+    // الأعمدة بتبدأ من الحافة اليمين وبتكبر ناحية الشمال
+    layout.xaxis3 = {
+      overlaying: 'x', anchor: 'y', visible: false, fixedrange: true,
+      range: [init && init.vp ? init.vp.R : 1, 0]
+    };
+  }
 
   var config = {
     responsive: true, displayModeBar: false, displaylogo: false,
@@ -647,12 +713,20 @@ CHART_TEMPLATE = """
   function draw() {
     var c = compute();
     if (!c) return;
-    Plotly.relayout(gd, {
+    var upd = {
       'xaxis.range': [xr[0], xr[1]],
       'yaxis.range': c.yr, 'yaxis.tickvals': c.ytv,
       'yaxis2.range': c.y2r,
       'xaxis.tickvals': c.tv, 'xaxis.ticktext': c.tt
-    });
+    };
+    if (vpIdx >= 0 && c.vp) {
+      upd['xaxis3.range'] = [c.vp.R, 0];
+      Plotly.update(gd, {
+        x: [c.vp.x], y: [c.vp.y], width: [c.vp.w], 'marker.color': [c.vp.col]
+      }, upd, [vpIdx]);
+    } else {
+      Plotly.relayout(gd, upd);
+    }
   }
   function schedule() {
     if (pending) return;
@@ -780,7 +854,9 @@ CHART_TEMPLATE = """
 """
 
 
-def build_chart_html(data: pd.DataFrame, date_fmt: str) -> str:
+def build_chart_html(
+    data: pd.DataFrame, date_fmt: str, emas: list, vp_on: bool, vp_bins: int
+) -> str:
     dark = st.get_option("theme.base") != "light"
     payload = {
         "x": data.index.strftime(date_fmt).tolist(),
@@ -789,6 +865,9 @@ def build_chart_html(data: pd.DataFrame, date_fmt: str) -> str:
         "l": data["Low"].round(3).tolist(),
         "c": data["Close"].round(3).tolist(),
         "v": data["Volume"].fillna(0).round(0).tolist(),
+        "emas": emas,
+        "vp": bool(vp_on),
+        "vpBins": int(vp_bins),
         "nview": N_VIEW,
         "dark": dark,
         "up": UP,
@@ -800,12 +879,33 @@ def build_chart_html(data: pd.DataFrame, date_fmt: str) -> str:
     return html
 
 
+def compute_emas(data: pd.DataFrame, periods: list) -> list:
+    out = []
+    seen = set()
+    for p in periods:
+        if not p or p < 2 or p in seen:
+            continue
+        seen.add(p)
+        ser = data["Close"].ewm(span=p, adjust=False, min_periods=p).mean()
+        out.append(
+            {"p": int(p), "v": [None if pd.isna(v) else round(float(v), 3) for v in ser]}
+        )
+    return out
+
+
 # ---------------------------------------------------------------- لوحة الشارت
 def draw_panel():
     tf_name = st.session_state.get("tf", "يومي")
     interval, period, date_fmt = TIMEFRAMES[tf_name]
     symbol = st.session_state["sym"]
     ticker = symbol + ".CA"
+
+    # إعدادات المؤشرات (من القوايم اللي تحت الشارت)
+    ema_on = st.session_state.get("ema_on", True)
+    ema1 = int(st.session_state.get("ema1", 20))
+    ema2 = int(st.session_state.get("ema2", 50))
+    vp_on = st.session_state.get("vp_on", True)
+    vp_bins = int(st.session_state.get("vp_bins", 24))
 
     # اسم السهم بخط صغير
     st.markdown(
@@ -827,11 +927,14 @@ def draw_panel():
         )
     else:
         data = data.tail(MAX_CANDLES)
-        components.html(build_chart_html(data, date_fmt), height=FALLBACK_H)
+        emas = compute_emas(data, [ema1, ema2]) if ema_on else []
+        components.html(
+            build_chart_html(data, date_fmt, emas, vp_on, vp_bins), height=FALLBACK_H
+        )
 
     # أزرار صغيرة تحت الشارت
     with st.container(key="ctrl"):
-        c1, c2 = st.columns(2)
+        c1, c2, c3, c4 = st.columns(4)
         with c1:
             with st.popover(f"⏱ {tf_name}"):
                 st.radio(
@@ -849,6 +952,22 @@ def draw_panel():
                 key="fs",
                 on_click=toggle_full,
             )
+        with c3:
+            with st.popover("EMA"):
+                st.toggle("إظهار EMA", value=True, key="ema_on")
+                st.number_input(
+                    "الفترة الأولى", min_value=2, max_value=400, value=20, step=1, key="ema1"
+                )
+                st.number_input(
+                    "الفترة التانية (0 = إلغاء)",
+                    min_value=0, max_value=400, value=50, step=1, key="ema2",
+                )
+        with c4:
+            with st.popover("VP"):
+                st.toggle("إظهار Volume Profile", value=True, key="vp_on")
+                st.number_input(
+                    "عدد المستويات", min_value=8, max_value=80, value=24, step=2, key="vp_bins"
+                )
 
 
 # ---------------------------------------------------------------- الواجهة
