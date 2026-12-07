@@ -1,13 +1,21 @@
 import json
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 import yfinance as yf
+from PIL import Image
+
+# أيقونة التطبيق (لو icon.png مش موجود نستخدم 📈)
+try:
+    _ICON = Image.open(Path(__file__).parent / "icon.png")
+except Exception:  # noqa: BLE001
+    _ICON = "📈"
 
 st.set_page_config(
     page_title="البورصة",
-    page_icon="📈",
+    page_icon=_ICON,
     layout="wide",
     initial_sidebar_state="collapsed",
 )
