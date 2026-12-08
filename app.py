@@ -15,15 +15,16 @@ st.set_page_config(
 
 # ================================================================ الإعدادات (تقدر تعدّلها)
 WEEKLY_PERIOD = "7y"          # تاريخ الأسبوعي اللي بنحمّله (بيحسب منه EMA)
-WEEKLY_POC_LOOKBACK = 104     # عدد الشموع الأسبوعية لحساب POC الأسبوعي (سنتين)
-DAILY_POC_LOOKBACK = 126      # عدد الشموع اليومية لحساب POC اليومي (حوالي 6 شهور)
+DAILY_PERIOD = "2y"           # تاريخ اليومي اللي بنحمّله (عشان يكفي 250 شمعة)
+WEEKLY_POC_LOOKBACK = 104     # عدد الشموع الأسبوعية لحساب POC-W (سنتين)
+DAILY_POC_LOOKBACK = 250      # عدد الشموع اليومية لحساب POC-D
 POC_BINS = 120                # عدد المستويات السعرية في حساب الـ POC
 MATCH_PCT = 3.0               # السهم يعتبر "منطبق" لو أقرب من كده (٪) للمستوى
 NOT_FALLING_PENALTY = 3.0     # عقوبة ترتيب (٪) للسهم اللي مش في حالة هبوط
 MAX_CANDLES = 1500
 N_VIEW = 100                  # عدد الشموع الأسبوعية الظاهرة عند الفتح
 FALLBACK_H = 600
-LIST_H = 640
+LIST_H = 600
 
 UP = "#26a69a"
 DOWN = "#ef5350"
@@ -39,16 +40,31 @@ st.markdown(
       }
       .stApp button p { color: inherit; }
 
-      /* إخفاء الشريط العلوي (النقط التلاتة وأيقونة GitHub وFork) */
+      /* إخفاء الشريط العلوي وعلامات التحميل الافتراضية */
       header[data-testid="stHeader"], .stAppHeader,
       [data-testid="stToolbar"], [data-testid="stAppToolbar"],
       [data-testid="stMainMenu"], [data-testid="stAppDeployButton"],
-      [data-testid="stDecoration"], #MainMenu, footer {
+      [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+      [data-testid="stSpinner"], #MainMenu, footer {
         display: none !important; visibility: hidden !important;
       }
 
       .stApp { direction: rtl; }
       .block-container { padding: 0.8rem 0.5rem 2.5rem 0.5rem; }
+
+      /* علامة التحميل (شموع بتتحرك) */
+      .ld {
+        display: flex; gap: 6px; justify-content: center; align-items: flex-end;
+        height: 42px; margin-top: 24px;
+      }
+      .ld span {
+        width: 8px; height: 14px; border-radius: 2px; background: #26a69a;
+        animation: ldb 1s infinite ease-in-out;
+      }
+      .ld span:nth-child(2) { background: #ef5350; animation-delay: .15s; }
+      .ld span:nth-child(3) { animation-delay: .3s; }
+      .ld-t { text-align: center; font-size: 0.7rem; opacity: .6; margin-top: 6px; }
+      @keyframes ldb { 0%, 100% { height: 12px; } 50% { height: 38px; } }
 
       /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
       .st-key-main { direction: ltr; }
@@ -94,12 +110,13 @@ st.markdown(
       }
       .st-key-scan .stButton, .st-key-scan [data-testid="stButton"] { width: 100%; }
       .st-key-scan button {
-        width: 100%; min-height: 38px; padding: 2px 3px;
+        width: 100%; min-height: 36px; padding: 2px 3px;
         background: #1c2029; border: 1px solid #3a3f4b; color: #fafafa;
       }
       .st-key-scan button p {
-        white-space: normal; text-align: center; font-size: 0.7rem;
-        line-height: 1.15; margin: 0; color: inherit;
+        white-space: normal; text-align: center; font-size: 0.74rem;
+        font-weight: 600; line-height: 1.15; margin: 0; color: inherit;
+        direction: ltr;
       }
       .st-key-scan button[kind="primary"],
       .st-key-scan [data-testid="stBaseButton-primary"] {
@@ -112,6 +129,15 @@ st.markdown(
         padding: 2px 12px; min-height: 0; font-size: 0.8rem;
         background: #1c2029; border: 1px solid #3a3f4b; color: #fafafa;
       }
+
+      /* خانة البحث الصغيرة فوق القائمة */
+      .st-key-q { margin-bottom: 2px; }
+      .st-key-q input { font-size: 0.75rem; padding: 4px 6px; }
+      .st-key-q [data-baseweb="input"], .st-key-q [data-baseweb="base-input"],
+      .st-key-q div[data-testid="stTextInputRootElement"] {
+        min-height: 30px; height: 30px;
+      }
+      .st-key-q [data-testid="InputInstructions"] { display: none; }
 
       /* أزرار قائمة الأسهم */
       .st-key-wl { padding-top: 4px; }
@@ -133,6 +159,12 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+def loader_html(text=""):
+    t = f"<div class='ld-t'>{text}</div>" if text else ""
+    return f"<div class='ld'><span></span><span></span><span></span></div>{t}"
+
 
 # ---------------------------------------------------------------- الأسهم
 RAW_STOCKS = """
@@ -431,7 +463,7 @@ def _clean(f):
     return f
 
 
-@st.cache_data(ttl=300, show_spinner="جاري تحميل الأسعار...")
+@st.cache_data(ttl=300, show_spinner=False)
 def load_prices(ticker: str, interval: str, period: str) -> pd.DataFrame:
     df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False)
     if df is None or df.empty:
@@ -520,7 +552,7 @@ def _frame(raw, t):
     return f if len(f) else None
 
 
-@st.cache_data(ttl=900, show_spinner="جاري تحليل كل الأسهم... (أول مرة بتاخد وقت)")
+@st.cache_data(ttl=1800, show_spinner=False)
 def load_scan(symbols: tuple) -> dict:
     tickers = [s + ".CA" for s in symbols]
 
@@ -539,7 +571,7 @@ def load_scan(symbols: tuple) -> dict:
             return None
 
     wk = grab(WEEKLY_PERIOD, "1wk")
-    dy = grab("1y", "1d")
+    dy = grab(DAILY_PERIOD, "1d")
     out = {}
     if wk is None or wk.empty:
         return out
@@ -555,23 +587,21 @@ def load_scan(symbols: tuple) -> dict:
 
 @st.cache_data(ttl=900, show_spinner=False)
 def single_levels(ticker: str):
-    """احتياطي: لو السكانر الجماعي ما جابش السهم ده."""
+    """مستويات سهم واحد (للشارت): بتتحسب بسرعة من غير ما نستنى السكانر الجماعي."""
     w = load_prices(ticker, "1wk", WEEKLY_PERIOD)
-    d = load_prices(ticker, "1d", "1y")
+    d = load_prices(ticker, "1d", DAILY_PERIOD)
     return levels_from_frames(w if len(w) else None, d if len(d) else None)
 
 
-SCAN = load_scan(tuple(SYMBOLS))
-if not SCAN:
-    load_scan.clear()  # ما نخزّنش نتيجة فاضية
-
 # ---------------------------------------------------------------- السكانر (ترتيب الأسهم)
+SCAN = {}  # بيتملّى في آخر الصفحة، بعد ما الشارت يظهر
+
 KEYS = ["e100", "e50", "pw", "pd"]
 SCAN_ITEMS = [
-    ("e100", "ema100"),
-    ("e50", "ema50"),
-    ("pw", "بي او سي ويكلي"),
-    ("pd", "بي او سي ديلي"),
+    ("e100", "EMA100"),
+    ("e50", "EMA50"),
+    ("pw", "POC-W"),
+    ("pd", "POC-D"),
 ]
 
 
@@ -638,6 +668,10 @@ def toggle_scan(key):
     st.session_state["scan_sel"] = sel
 
 
+def select_sym(sym):
+    st.session_state["sym"] = sym
+
+
 def fmt(sym: str) -> str:
     lv = SCAN.get(sym)
     pct = lv.get("chg") if lv else None
@@ -651,6 +685,13 @@ def fmt(sym: str) -> str:
     if dots:
         out += f"\n:gray[{dots}]"
     return out
+
+
+def filter_symbols(order, q):
+    q = (q or "").strip().lower()
+    if not q:
+        return order
+    return [s for s in order if q in s.lower() or q in NAMES.get(s, "").lower()]
 
 
 if "sym" not in st.session_state:
@@ -676,7 +717,7 @@ CHART_TEMPLATE = """
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   #c { width: 100%; height: __H__px; touch-action: none; }
   #c * { touch-action: none; }
-  .btns { position: absolute; top: 4px; left: 4px; display: flex; gap: 4px; z-index: 10; }
+  .btns { position: absolute; top: 8px; left: 4px; display: flex; gap: 4px; z-index: 10; }
   .btns button {
     min-width: 34px; height: 26px; border-radius: 6px;
     border: 1px solid rgba(160,160,160,0.5);
@@ -712,14 +753,10 @@ CHART_TEMPLATE = """
   var nview = Math.min(D.nview, n);
   var DEC = D.dec;
   var idx = D.o.map(function (_, i) { return i; });
-  var hover = idx.map(function (i) {
-    return D.dt[i] + '<br>O ' + D.o[i].toFixed(DEC) + '  H ' + D.h[i].toFixed(DEC) +
-           '<br>L ' + D.l[i].toFixed(DEC) + '  C ' + D.c[i].toFixed(DEC);
-  });
   var vcol = idx.map(function (i) { return D.c[i] >= D.o[i] ? D.up : D.down; });
   var fg = '#d0d0d0';
   var grid = 'rgba(255,255,255,0.09)';
-  var C_E100 = '#ff3b3b', C_E50 = '#00e676', C_PW = '#ffffff', C_PD = '#b57bff';
+  var C_E100 = '#ff3b3b', C_E50 = '#00e676', C_PW = '#ffffff', C_PD = '#ffd600';
   var MN = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
             'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   var last = D.c[n - 1];
@@ -731,10 +768,10 @@ CHART_TEMPLATE = """
 
   // المستويات الأربعة: اسمها مكتوب على الخط نفسه
   var L = [
-    { name: 'ema100', col: C_E100, ser: D.e100, f: 0.30, fv: firstValid(D.e100) },
-    { name: 'ema50', col: C_E50, ser: D.e50, f: 0.62, fv: firstValid(D.e50) },
-    { name: 'بي او سي ويكلي', col: C_PW, val: D.pw, side: 'left' },
-    { name: 'بي او سي ديلي', col: C_PD, val: D.pd, side: 'right' }
+    { name: 'EMA100', col: C_E100, ser: D.e100, f: 0.30, fv: firstValid(D.e100) },
+    { name: 'EMA50', col: C_E50, ser: D.e50, f: 0.62, fv: firstValid(D.e50) },
+    { name: 'POC-W', col: C_PW, val: D.pw, side: 'left' },
+    { name: 'POC-D', col: C_PD, val: D.pd, side: 'right' }
   ];
 
   // حالة العرض: مدى الشموع الظاهرة، وتكبير السعر، وإزاحته رأسياً
@@ -760,7 +797,7 @@ CHART_TEMPLATE = """
   }
   function plotH() {
     var l = gd._fullLayout;
-    return (l && l.yaxis && l.yaxis._length) || Math.max(100, (gd.clientHeight - 78) * 0.74);
+    return (l && l.yaxis && l.yaxis._length) || Math.max(100, (gd.clientHeight - 90) * 0.74);
   }
   function plotLeft() {
     var l = gd._fullLayout;
@@ -846,33 +883,56 @@ CHART_TEMPLATE = """
   }
 
   // أماكن الكتابة على الخطوط (بتتبع الخط وقت الحركة)
+  // الوسوم: 0..3 أسماء المؤشرات، 4 وسم آخر سعر، 5 و 6 سعر POC-W وسعر POC-D
   function annUpdate(ya, yb) {
     var u = {};
     var w = xr[1] - xr[0];
     var padv = (yb - ya) * 0.012;
     for (var k = 0; k < 4; k++) {
       var it = L[k], p = 'annotations[' + k + '].';
+      var isPoc = it.hasOwnProperty('val');
+      var pp = isPoc ? 'annotations[' + (k + 3) + '].' : null;
       var x, y, xa;
-      if (it.ser) {
-        if (it.fv < 0) { u[p + 'visible'] = false; continue; }
-        var xi = clamp(Math.round(xr[0] + it.f * w), 0, n - 1);
-        if (xi < it.fv) xi = it.fv;
-        y = it.ser[xi]; x = xi; xa = 'center';
-        if (y === null || x < xr[0] || x > xr[1]) { u[p + 'visible'] = false; continue; }
-      } else {
-        if (it.val === null || it.val === undefined) { u[p + 'visible'] = false; continue; }
+      if (isPoc) {
+        if (it.val === null || it.val === undefined) {
+          u[p + 'visible'] = false; u[pp + 'visible'] = false; continue;
+        }
         y = it.val;
         if (it.side === 'left') { x = xr[0] + 0.015 * w; xa = 'left'; }
         else { x = xr[1] - 0.015 * w; xa = 'right'; }
+        var price = y.toFixed(DEC);
+        if (y > yb - padv || y < ya + padv) {
+          var up = y > yb - padv;
+          u[p + 'visible'] = true;
+          u[p + 'x'] = x; u[p + 'y'] = up ? yb - padv : ya + padv;
+          u[p + 'xanchor'] = xa; u[p + 'yanchor'] = up ? 'top' : 'bottom';
+          u[p + 'text'] = (up ? '▲ ' : '▼ ') + '<b>' + it.name + ' ' + price + '</b>';
+          u[pp + 'visible'] = false;
+        } else {
+          u[p + 'visible'] = true;
+          u[p + 'x'] = x; u[p + 'y'] = y;
+          u[p + 'xanchor'] = xa; u[p + 'yanchor'] = 'bottom';
+          u[p + 'text'] = '<b>' + it.name + '</b>';
+          u[pp + 'visible'] = true;
+          u[pp + 'x'] = x; u[pp + 'y'] = y;
+          u[pp + 'xanchor'] = xa; u[pp + 'yanchor'] = 'top';
+          u[pp + 'text'] = '<b>' + price + '</b>';
+        }
+        continue;
       }
+      // مؤشرات EMA
+      if (it.fv < 0) { u[p + 'visible'] = false; continue; }
+      var xi = clamp(Math.round(xr[0] + it.f * w), 0, n - 1);
+      if (xi < it.fv) xi = it.fv;
+      y = it.ser[xi]; x = xi;
+      if (y === null || x < xr[0] || x > xr[1]) { u[p + 'visible'] = false; continue; }
       var txt = '<b>' + it.name + '</b>';
-      if (it.val !== undefined) txt += '<br><b>' + y.toFixed(DEC) + '</b>';
       var yan = 'bottom';
       if (y > yb - padv) { y = yb - padv; yan = 'top'; txt = '▲ ' + txt; }
       else if (y < ya + padv) { y = ya + padv; yan = 'bottom'; txt = '▼ ' + txt; }
       u[p + 'visible'] = true;
       u[p + 'x'] = x; u[p + 'y'] = y; u[p + 'text'] = txt;
-      u[p + 'xanchor'] = xa; u[p + 'yanchor'] = yan;
+      u[p + 'xanchor'] = 'center'; u[p + 'yanchor'] = yan;
     }
     u['annotations[4].visible'] = (last >= ya && last <= yb);
     return u;
@@ -885,7 +945,7 @@ CHART_TEMPLATE = """
       type: 'candlestick', x: idx, open: D.o, high: D.h, low: D.l, close: D.c,
       increasing: { line: { color: D.up }, fillcolor: D.up },
       decreasing: { line: { color: D.down }, fillcolor: D.down },
-      hovertext: hover, hoverinfo: 'text', xaxis: 'x', yaxis: 'y', name: ''
+      hoverinfo: 'skip', xaxis: 'x', yaxis: 'y', name: ''
     },
     {
       type: 'bar', x: idx, y: D.v, marker: { color: vcol },
@@ -903,7 +963,7 @@ CHART_TEMPLATE = """
     }
   ];
 
-  // خطوط البي او سي + خط آخر سعر
+  // خطوط البي او سي (كاملة مش متقطعة) + خط آخر سعر
   var shapes = [];
   [2, 3].forEach(function (k) {
     var v = L[k].val;
@@ -911,7 +971,7 @@ CHART_TEMPLATE = """
     shapes.push({
       type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y',
       y0: has ? v : 0, y1: has ? v : 0, visible: has,
-      line: { color: L[k].col, width: 1.5, dash: 'dash' }
+      line: { color: L[k].col, width: 1.6, dash: 'solid' }
     });
   });
   shapes.push({
@@ -919,12 +979,12 @@ CHART_TEMPLATE = """
     line: { color: 'rgba(255,255,255,0.35)', width: 1, dash: 'dot' }
   });
 
+  // الوسوم من غير أي خلفية
   var anns = [];
   for (var k = 0; k < 4; k++) {
     anns.push({
       xref: 'x', yref: 'y', x: 0, y: 0, text: '', showarrow: false, visible: false,
-      font: { color: L[k].col, size: 12 }, align: 'center',
-      bgcolor: 'rgba(14,17,23,0.78)', borderpad: 2
+      font: { color: L[k].col, size: (k < 2 ? 12 : 11) }, align: 'center', borderpad: 0
     });
   }
   // وسم آخر سعر على محور السعر
@@ -934,12 +994,19 @@ CHART_TEMPLATE = """
     font: { color: '#ffffff', size: 11 },
     bgcolor: (last >= D.o[n - 1] ? D.up : D.down), borderpad: 2
   });
+  // سعر POC-W وسعر POC-D بخط أصغر
+  [2, 3].forEach(function (k) {
+    anns.push({
+      xref: 'x', yref: 'y', x: 0, y: 0, text: '', showarrow: false, visible: false,
+      font: { color: L[k].col, size: 10 }, align: 'center', borderpad: 0
+    });
+  });
 
   var layout = {
     paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
     font: { color: fg, size: 11 },
-    margin: { l: 4, r: 58, t: 36, b: 44 },
-    showlegend: false, dragmode: false, hovermode: 'x',
+    margin: { l: 4, r: 58, t: 46, b: 44 },
+    showlegend: false, dragmode: false, hovermode: false,
     shapes: shapes, annotations: anns,
     xaxis: {
       domain: [0, 1], anchor: 'y2', range: xr, rangeslider: { visible: false },
@@ -1121,7 +1188,6 @@ def build_chart_html(data: pd.DataFrame, lv) -> str:
     last = float(close.iloc[-1])
     lv = lv or {}
     payload = {
-        "dt": data.index.strftime("%d/%m/%Y").tolist(),
         "yr": [int(v) for v in data.index.year],
         "mo": [int(v) - 1 for v in data.index.month],
         "dy": [int(v) for v in data.index.day],
@@ -1149,24 +1215,27 @@ def draw_panel():
     symbol = st.session_state["sym"]
     ticker = symbol + ".CA"
 
-    # اسم السهم بخط صغير
+    # اسم السهم بخط صغير (وتحته مسافة صغيرة قبل أزرار الشارت)
     st.markdown(
-        f"<div style='font-size:0.85rem; opacity:0.85;'>"
+        f"<div style='font-size:0.85rem; opacity:0.85; margin-bottom:6px;'>"
         f"{symbol} — {NAMES.get(symbol, symbol)}</div>",
         unsafe_allow_html=True,
     )
 
+    ph = st.empty()
+    ph.markdown(loader_html(), unsafe_allow_html=True)
     try:
         data = load_prices(ticker, "1wk", WEEKLY_PERIOD)
     except Exception as e:  # noqa: BLE001
         data = pd.DataFrame()
         st.error(f"حصل خطأ أثناء تحميل البيانات: {e}")
+    lv = single_levels(ticker) if len(data) else None
+    ph.empty()
 
     if data.empty:
         st.warning(f"مفيش بيانات أسبوعية للرمز {ticker}.")
     else:
         data = data.tail(MAX_CANDLES)
-        lv = SCAN.get(symbol) or single_levels(ticker)
         components.html(build_chart_html(data, lv), height=FALLBACK_H)
 
     # عناصر السكانر الأربعة: الضغط عليها بيعيد ترتيب الأسهم
@@ -1192,7 +1261,8 @@ def draw_panel():
 
 
 # ---------------------------------------------------------------- الواجهة
-ORDER = rank_symbols(st.session_state.get("scan_sel", []))
+wl_box = None
+query = ""
 
 with st.container(key="main"):
     if st.session_state["full"]:
@@ -1202,20 +1272,41 @@ with st.container(key="main"):
         left, right = st.columns([1, 6])
 
         with left:
-            with st.container(key="wl", height=LIST_H):
-                for s in ORDER:
-                    is_sel = s == st.session_state["sym"]
-                    if st.button(
-                        fmt(s),
-                        key=f"b_{s}",
-                        type="primary" if is_sel else "secondary",
-                    ):
-                        st.session_state["sym"] = s
-                        st.rerun()
+            query = st.text_input(
+                "بحث", key="q", placeholder="بحث", label_visibility="collapsed"
+            )
+            wl_box = st.container(key="wl", height=LIST_H)
 
         with right:
             with st.container(key="chart"):
                 draw_panel()
+
+# القائمة بتتملّى في الآخر، بعد ما الشارت يظهر (التحليل الجماعي ممكن ياخد وقت)
+if wl_box is not None:
+    with wl_box:
+        ph_list = st.empty()
+        ph_list.markdown(loader_html("تحليل"), unsafe_allow_html=True)
+        SCAN = load_scan(tuple(SYMBOLS))
+        if not SCAN:
+            load_scan.clear()  # ما نخزّنش نتيجة فاضية
+        ph_list.empty()
+
+        order = filter_symbols(
+            rank_symbols(st.session_state.get("scan_sel", [])), query
+        )
+        if not order:
+            st.markdown(
+                "<div style='text-align:center; font-size:0.7rem; opacity:0.6;'>لا نتائج</div>",
+                unsafe_allow_html=True,
+            )
+        for s in order:
+            st.button(
+                fmt(s),
+                key=f"b_{s}",
+                type="primary" if s == st.session_state["sym"] else "secondary",
+                on_click=select_sym,
+                args=(s,),
+            )
 
 # رابط تعديل الكود في آخر الصفحة
 st.markdown(
