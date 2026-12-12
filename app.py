@@ -16,21 +16,23 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# ================================================================ الإعدادات (تقدر تعدّلها)
-WEEKLY_PERIOD = "7y"           # تاريخ الأسبوعي (EMA بتتحسب منه)
-DAILY_PERIOD = "2y"            # تاريخ اليومي
-WEEKLY_POC_LOOKBACK = 104      # POC-W: آخر 104 شمعة أسبوعية
-DAILY_POC_LOOKBACK = 250       # POC-D (الثابت، الأصفر): آخر 250 شمعة يومية
-DAILY_POC126_LOOKBACK = 126    # POC-D (المؤشر البنفسجي D-126): آخر 126 شمعة يومية
-POC_BINS = 120                 # عدد المستويات السعرية في حساب الـ POC
-MATCH_PCT = 3.0                # السهم "منطبق" لو أقرب من كده (٪) للمستوى
-NOT_FALLING_PENALTY = 3.0      # عقوبة ترتيب (٪) للسهم اللي مش في هبوط
-BV_MAX_RATIO = 25.0            # قيمة دفترية أكبر من 25 ضعف السعر = مشكوك فيها وبتتخفى
-BV_MIN_RATIO = 0.04            # وأقل من 4٪ من السعر = مشكوك فيها وبتتخفى
-BV_MANUAL = {}                 # تصحيح يدوي للقيمة الدفترية، مثال: {"COMI": 85.4}
+# ================================================================ SETTINGS (you can edit)
+USE_INTRADAY_PATCH = True      # True: update the last candle from 15-min data. False: use Yahoo daily data only
+DAILY_PERIOD = "7y"            # daily history (weekly candles are built from it)
+WEEKLY_POC_LOOKBACK = 104      # POC-W: last 104 weekly candles
+DAILY_POC_LOOKBACK = 250       # POC-D (fixed yellow line): last 250 daily candles
+DAILY_POC126_LOOKBACK = 126    # POC-D indicator (D-126): last 126 daily candles
+POC_BINS = 120                 # price levels used to compute POC
+EMA_TOUCH_TOL_PCT = 0.0        # tolerance (%) around EMA when testing touch/cross with the weekly candle
+HIDE_NON_MATCHING = False      # True: Scanner hides stocks that do not match (instead of moving matches to the top)
+BV_MAX_RATIO = 25.0            # book value above 25x price is treated as unreliable and hidden
+BV_MIN_RATIO = 0.04            # book value below 4% of price is treated as unreliable and hidden
+BV_MANUAL = {}                 # manual book values, example: {"COMI": 85.4}
+RECS_WEEKS = 26                # how many past weeks are kept in the recommendations archive
+RECS_TOP_N = 5                 # number of recommended stocks per week
 MAX_CANDLES = 1500
-N_VIEW = 100                   # عدد الشموع الأسبوعية الظاهرة عند الفتح
-RIGHT_GAP_PX = 52              # المسافة بين آخر شمعة وعمود الأسعار (حوالي 1 سم)
+N_VIEW = 100                   # weekly candles shown when the chart opens
+RIGHT_GAP_PX = 52              # gap between the last candle and the price axis (about 1 cm)
 FALLBACK_H = 600
 LIST_H = 600
 
@@ -40,7 +42,7 @@ DOWN = "#ef5350"
 st.markdown(
     """
     <style>
-      /* وضع داكن إجباري */
+      /* dark theme only */
       :root { color-scheme: dark; }
       html, body, .stApp, [data-testid="stAppViewContainer"],
       [data-testid="stMain"], [data-testid="stMainBlockContainer"] {
@@ -48,7 +50,7 @@ st.markdown(
       }
       .stApp button p { color: inherit; }
 
-      /* إخفاء الشريط العلوي وعلامات التحميل الافتراضية */
+      /* hide the top bar and default loading widgets */
       header[data-testid="stHeader"], .stAppHeader,
       [data-testid="stToolbar"], [data-testid="stAppToolbar"],
       [data-testid="stToolbarActions"], [data-testid="stHeaderActionElements"],
@@ -58,10 +60,10 @@ st.markdown(
         display: none !important; visibility: hidden !important;
       }
 
-      .stApp { direction: rtl; }
+      .stApp { direction: ltr; }
       .block-container { padding: 0.8rem 0.3rem 2rem 0.3rem; }
 
-      /* شموع بتتحرك (تحميل / مكان الشارت الفاضي) */
+      /* animated candles (loading / empty chart area) */
       .ld {
         display: flex; gap: 6px; justify-content: center; align-items: flex-end;
         height: 42px; margin-top: 24px;
@@ -82,7 +84,7 @@ st.markdown(
       .ph .ld span { width: 14px; height: 30px; animation-name: ldbig; }
       @keyframes ldbig { 0%, 100% { height: 30px; } 50% { height: 110px; } }
 
-      /* قائمة على الشمال والشارت على اليمين، حتى على الموبايل */
+      /* stock list on the left, chart on the right (also on phones) */
       .st-key-main { direction: ltr; }
       .st-key-main div[data-testid="stHorizontalBlock"] {
         flex-wrap: nowrap !important; gap: 0.25rem !important;
@@ -97,10 +99,10 @@ st.markdown(
       .st-key-main div[data-testid="column"]:last-child {
         flex: 1 1 0 !important;
       }
-      .st-key-chart { direction: rtl; gap: 0.35rem !important; }
+      .st-key-chart { direction: ltr; gap: 0.35rem !important; }
       .st-key-chart [data-testid="stVerticalBlock"] { gap: 0.35rem; }
 
-      /* الشارت يملا الشاشة: الصفحة نفسها بتحدد ارتفاعه */
+      /* the page decides the chart height so it fills the screen */
       .st-key-chart iframe {
         height: calc(100vh - 215px) !important;
         height: calc(100dvh - 215px) !important;
@@ -111,7 +113,7 @@ st.markdown(
         height: auto !important;
       }
 
-      /* صف الأقسام الثلاثة تحت الشارت */
+      /* bottom row: Scanner / Indicators / Recommendations */
       .st-key-ctrl { direction: ltr; }
       .st-key-main .st-key-ctrl div[data-testid="stHorizontalBlock"] {
         flex-wrap: wrap !important; gap: 0.3rem !important;
@@ -137,11 +139,18 @@ st.markdown(
       [data-testid="stPopoverBody"] [data-testid="stBaseButton-primary"] {
         background: #1f6feb; border-color: #1f6feb; color: #ffffff;
       }
+      /* close (X) button at the top-right of every dropdown */
+      [data-testid="stPopoverBody"] [class*="st-key-xclose"] {
+        display: flex; justify-content: flex-end;
+      }
+      [data-testid="stPopoverBody"] [class*="st-key-xclose"] button {
+        width: 30px; min-height: 28px; padding: 0; font-size: 0.9rem;
+      }
 
-      /* حاوية الجافاسكربت الخفية (البحث المباشر) */
+      /* hidden container for the helper script (live search, close buttons) */
       .st-key-sj { height: 0; min-height: 0; overflow: hidden; margin: 0; padding: 0; }
 
-      /* خانة البحث الصغيرة فوق القائمة */
+      /* small search box above the list */
       .st-key-qbox { margin-bottom: 2px; }
       .st-key-qbox input { font-size: 0.75rem; padding: 4px 6px; }
       .st-key-qbox [data-baseweb="input"], .st-key-qbox [data-baseweb="base-input"],
@@ -150,7 +159,7 @@ st.markdown(
       }
       .st-key-qbox [data-testid="InputInstructions"] { display: none; }
 
-      /* أزرار قائمة الأسهم */
+      /* stock list buttons */
       .st-key-wl { padding-top: 4px; }
       .st-key-wl [data-testid="stVerticalBlock"] { gap: 2px; padding-top: 4px; }
       .st-key-wl .stButton, .st-key-wl [data-testid="stButton"] { width: 100%; }
@@ -159,13 +168,25 @@ st.markdown(
         background: transparent; color: #fafafa;
       }
       .st-key-wl button p {
-        white-space: pre-line; text-align: center; font-size: 0.7rem;
-        line-height: 1.15; margin: 0; color: inherit;
+        white-space: pre; text-align: center; font-size: 0.68rem;
+        line-height: 1.15; margin: 0; color: inherit; overflow: hidden;
       }
       .st-key-wl button[kind="primary"],
       .st-key-wl [data-testid="stBaseButton-primary"] {
         background: rgba(128, 128, 128, 0.30);
       }
+
+      /* recommendations page */
+      .st-key-recs { direction: ltr; }
+      .rt { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+      .rt th {
+        text-align: left; padding: 8px 8px; border-bottom: 1px solid #3a3f4b;
+        font-weight: 600; vertical-align: bottom;
+      }
+      .rt td { padding: 8px 8px; border-bottom: 1px solid #22262f; vertical-align: top; }
+      .rt .dim { opacity: 0.6; font-size: 0.75rem; }
+      .rt .up { color: #26a69a; font-weight: 600; }
+      .rt .dn { color: #ef5350; font-weight: 600; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -174,9 +195,7 @@ st.markdown(
 
 def loader_html(text=""):
     t = f"<div class='ld-t'>{text}</div>" if text else ""
-    return (
-        "<div class='ld'><span></span><span></span><span></span></div>" + t
-    )
+    return "<div class='ld'><span></span><span></span><span></span></div>" + t
 
 
 def placeholder_html():
@@ -186,7 +205,7 @@ def placeholder_html():
     )
 
 
-# ---------------------------------------------------------------- الأسهم
+# ---------------------------------------------------------------- stocks
 RAW_STOCKS = """
 COMI|Commercial International Bank (CIB)
 SWDY|El Sewedy Electric
@@ -420,6 +439,7 @@ COPR|Copper Commercial
 EKHO|Egypt Kuwait Holding
 """
 
+# Arabic names are only used to make the search box understand Arabic
 AR_NAMES = {
     "COMI": "البنك التجاري الدولي",
     "SWDY": "السويدي إليكتريك",
@@ -470,12 +490,11 @@ for line in RAW_STOCKS.strip().splitlines():
     sym, en = line.split("|", 1)
     sym = sym.strip()
     SYMBOLS.append(sym)
-    ar = AR_NAMES.get(sym, "")
-    NAMES[sym] = ar or en
-    SEARCH_MAP[sym] = f"{sym} {en} {ar}".lower()
+    NAMES[sym] = en
+    SEARCH_MAP[sym] = f"{sym} {en} {AR_NAMES.get(sym, '')}".lower()
 
 
-# ---------------------------------------------------------------- تنظيف وتحميل البيانات
+# ---------------------------------------------------------------- data loading
 def _clean(f):
     f = f[["Open", "High", "Low", "Close", "Volume"]].dropna(
         subset=["High", "Low", "Close"]
@@ -504,7 +523,7 @@ def load_prices(ticker: str, interval: str, period: str) -> pd.DataFrame:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def load_intraday(ticker: str) -> pd.DataFrame:
-    """آخر 5 أيام بشموع 15 دقيقة: بنستخدمها نحدّث آخر شمعة يومية وأسبوعية."""
+    """Last 5 days in 15-min candles: used to refresh the last daily candle."""
     try:
         df = yf.Ticker(ticker).history(period="5d", interval="15m", auto_adjust=False)
     except Exception:  # noqa: BLE001
@@ -515,7 +534,7 @@ def load_intraday(ticker: str) -> pd.DataFrame:
 
 
 def patch_daily(d, intr):
-    """يحدّث آخر شمعة يومية (أو يضيف يوم جديد) من بيانات الـ 15 دقيقة."""
+    """Update the last daily candle (or append a new day) from 15-min data."""
     if d is None or len(d) == 0 or intr is None or len(intr) == 0:
         return d
     days = intr.index.normalize()
@@ -547,36 +566,43 @@ def patch_daily(d, intr):
     return d.sort_index()
 
 
-def patch_weekly(w, intr):
-    """يحدّث الشمعة الأسبوعية الحالية (أو يضيف أسبوع جديد) من بيانات الـ 15 دقيقة."""
-    if w is None or len(w) == 0 or intr is None or len(intr) == 0:
-        return w
-    start = w.index[-1].normalize()
-    days = intr.index.normalize()
-    sub = intr[days >= start]
-    if len(sub) == 0:
-        return w
-    w = w.copy()
-    cols = {c: w.columns.get_loc(c) for c in w.columns}
-    weeks = (sub.index.normalize() - start).days // 7
-    for k, grp in sub.groupby(weeks):
-        o = grp["Open"].iloc[0]
-        h = grp["High"].max()
-        lo_ = grp["Low"].min()
-        c = grp["Close"].iloc[-1]
-        v = grp["Volume"].sum()
-        if int(k) == 0:
-            w.iat[-1, cols["Close"]] = c
-            w.iat[-1, cols["High"]] = max(w.iat[-1, cols["High"]], h)
-            w.iat[-1, cols["Low"]] = min(w.iat[-1, cols["Low"]], lo_)
-            w.iat[-1, cols["Volume"]] = max(w.iat[-1, cols["Volume"]], v)
-        else:
-            w.loc[start + pd.Timedelta(days=7 * int(k))] = [o, h, lo_, c, v]
-    return w.sort_index()
+def egx_week_key(idx):
+    """EGX trades Sunday-Thursday: shift one day so Sunday starts the week."""
+    return (idx + pd.Timedelta(days=1)).to_period("W")
+
+
+def weekly_from_daily(d):
+    """Weekly candles built from daily candles (EGX week: Sun-Thu)."""
+    if d is None or len(d) == 0:
+        return None
+    key = egx_week_key(d.index)
+    g = d.groupby(key)
+    w = pd.DataFrame(
+        {
+            "Open": g["Open"].first(),
+            "High": g["High"].max(),
+            "Low": g["Low"].min(),
+            "Close": g["Close"].last(),
+            "Volume": g["Volume"].sum(),
+        }
+    )
+    ser = d.index.to_series()
+    w["start"] = ser.groupby(key).min()
+    w["end"] = ser.groupby(key).max()
+    return w
+
+
+def weekly_ohlc(d):
+    w = weekly_from_daily(d)
+    if w is None:
+        return None
+    out = w[["Open", "High", "Low", "Close", "Volume"]].copy()
+    out.index = pd.DatetimeIndex(w["start"].values)
+    return out
 
 
 def calc_poc(high, low, vol, bins=POC_BINS):
-    """نقطة التحكم (POC): مستوى السعر اللي حصل عليه أكبر حجم تداول."""
+    """POC: the price level that traded the largest volume."""
     ok = np.isfinite(high) & np.isfinite(low) & np.isfinite(vol) & (vol > 0)
     high, low, vol = high[ok], low[ok], vol[ok]
     if len(vol) == 0:
@@ -600,8 +626,19 @@ def calc_poc(high, low, vol, bins=POC_BINS):
     return round(pmin + (j + 0.5) * bh, 3)
 
 
-def levels_from_frames(w, d):
-    """المستويات + بيانات آخر شمعة لسهم واحد."""
+def touches(level, lo, hi):
+    """True when the level is inside the candle range (body or wicks)."""
+    if level is None or pd.isna(level):
+        return False
+    tol = level * EMA_TOUCH_TOL_PCT / 100.0
+    return (lo - tol) <= level <= (hi + tol)
+
+
+def levels_from_frames(d):
+    """Levels and last-candle info for one stock (from daily candles)."""
+    if d is None or len(d) < 5:
+        return None
+    w = weekly_ohlc(d)
     if w is None or len(w) < 2:
         return None
     close = w["Close"]
@@ -612,40 +649,49 @@ def levels_from_frames(w, d):
         v = close.ewm(span=span, adjust=False, min_periods=span).mean().iloc[-1]
         return None if pd.isna(v) else float(v)
 
+    e100, e50 = last_ema(100), last_ema(50)
+    wl, wh = float(w["Low"].iloc[-1]), float(w["High"].iloc[-1])
     wk = w.tail(WEEKLY_POC_LOOKBACK)
+    dk = d.tail(DAILY_POC_LOOKBACK)
+    dk2 = d.tail(DAILY_POC126_LOOKBACK)
     lv = {
         "c": float(close.iloc[-1]),
-        "h": float(w["High"].iloc[-1]),
-        "l": float(w["Low"].iloc[-1]),
-        "pc": float(close.iloc[-2]),
-        "dc": float(close.iloc[-1]),
-        "e100": last_ema(100),
-        "e50": last_ema(50),
+        "dc": float(d["Close"].iloc[-1]),
+        "e100": e100,
+        "e50": e50,
+        "t100": touches(e100, wl, wh),
+        "t50": touches(e50, wl, wh),
         "pw": calc_poc(
             wk["High"].to_numpy(float),
             wk["Low"].to_numpy(float),
             wk["Volume"].to_numpy(float),
         ),
-        "pd": None,
-        "pd126": None,
-        "chg": None,
-    }
-    if d is not None and len(d) >= 2:
-        dk = d.tail(DAILY_POC_LOOKBACK)
-        lv["pd"] = calc_poc(
+        "pd": calc_poc(
             dk["High"].to_numpy(float),
             dk["Low"].to_numpy(float),
             dk["Volume"].to_numpy(float),
-        )
-        dk2 = d.tail(DAILY_POC126_LOOKBACK)
-        lv["pd126"] = calc_poc(
+        ),
+        "pd126": calc_poc(
             dk2["High"].to_numpy(float),
             dk2["Low"].to_numpy(float),
             dk2["Volume"].to_numpy(float),
-        )
-        lv["dc"] = float(d["Close"].iloc[-1])
+        ),
+        "chg": None,
+    }
+    if len(d) >= 2:
         lv["chg"] = float((d["Close"].iloc[-1] / d["Close"].iloc[-2] - 1) * 100)
     return lv
+
+
+def build_hist(d):
+    """Compact history used by the weekly recommendations."""
+    wt = weekly_from_daily(d)
+    close = wt["Close"]
+    wt["e100"] = close.ewm(span=100, adjust=False, min_periods=100).mean()
+    wt["e50"] = close.ewm(span=50, adjust=False, min_periods=50).mean()
+    wt["nthu"] = wt.index.start_time.normalize() + pd.Timedelta(days=3)
+    wk = wt[["end", "Low", "High", "Close", "e100", "e50", "nthu"]].tail(70)
+    return {"wk": wk, "dc": d["Close"].tail(300)}
 
 
 def _frame(raw, t):
@@ -678,44 +724,44 @@ def load_scan(symbols: tuple) -> dict:
         except Exception:  # noqa: BLE001
             return None
 
-    wk = grab(WEEKLY_PERIOD, "1wk")
     dy = grab(DAILY_PERIOD, "1d")
-    it = grab("5d", "15m")
+    it = grab("5d", "15m") if USE_INTRADAY_PATCH else None
     out = {}
-    if wk is None or wk.empty:
+    if dy is None or dy.empty:
         return out
     for s in symbols:
         t = s + ".CA"
-        w = _frame(wk, t)
-        d = _frame(dy, t) if (dy is not None and not dy.empty) else None
-        i = _frame(it, t) if (it is not None and not it.empty) else None
-        if w is None:
+        d = _frame(dy, t)
+        if d is None or len(d) < 30:
             continue
-        w = patch_weekly(w, i)
-        if d is not None:
-            d = patch_daily(d, i)
-        lv = levels_from_frames(w, d)
+        if it is not None and not it.empty:
+            i = _frame(it, t)
+            if i is not None:
+                d = patch_daily(d, i)
+        lv = levels_from_frames(d)
         if lv:
+            lv["hist"] = build_hist(d)
             out[s] = lv
     return out
 
 
 @st.cache_data(ttl=300, show_spinner=False)
 def chart_bundle(ticker: str):
-    """بيانات الشارت لسهم واحد: الأسبوعي (محدّث) + المستويات."""
-    w = load_prices(ticker, "1wk", WEEKLY_PERIOD)
-    if w is None or len(w) < 2:
-        return None
+    """Chart data for one stock: weekly candles (built from daily) + levels."""
     d = load_prices(ticker, "1d", DAILY_PERIOD)
-    it = load_intraday(ticker)
-    w = patch_weekly(w, it)
-    d = patch_daily(d, it) if (d is not None and len(d)) else None
-    lv = levels_from_frames(w, d)
-    return {"w": w, "lv": lv}
+    if d is None or len(d) < 10:
+        return None
+    it = load_intraday(ticker) if USE_INTRADAY_PATCH else pd.DataFrame()
+    live = bool(len(it))
+    d = patch_daily(d, it) if live else d
+    w = weekly_ohlc(d)
+    lv = levels_from_frames(d)
+    stamp = it.index[-1] if live else d.index[-1]
+    return {"w": w, "lv": lv, "stamp": stamp, "live": live}
 
 
 def vwap_year(w):
-    """VWAP (مش Anchored): بيبدأ من جديد كل سنة، المصدر hlc3."""
+    """VWAP (not anchored): resets every year, source hlc3, no bands."""
     tp = (w["High"] + w["Low"] + w["Close"]) / 3.0
     pv = tp * w["Volume"]
     yrs = w.index.year
@@ -724,7 +770,7 @@ def vwap_year(w):
     return cpv / cv.where(cv > 0)
 
 
-# ---------------------------------------------------------------- القيمة الدفترية (BV)
+# ---------------------------------------------------------------- book value (BV)
 @st.cache_resource
 def bv_store():
     return {"data": {}, "tried": {}, "running": False}
@@ -756,7 +802,7 @@ def _bv_worker(store, symbols):
 
 
 def ensure_bv(symbols):
-    """بيبدأ تحميل القيمة الدفترية في الخلفية (مرة واحدة)."""
+    """Starts loading book values in the background (once)."""
     store = bv_store()
     now = time.time()
     todo = [
@@ -771,7 +817,7 @@ def ensure_bv(symbols):
 
 
 def load_bv_file():
-    """ملف اختياري bv.csv في الـ repository: عمودين (الرمز، القيمة الدفترية)."""
+    """Optional bv.csv next to app.py: two columns (symbol, book value)."""
     try:
         p = Path(__file__).parent / "bv.csv"
         if not p.exists():
@@ -802,94 +848,76 @@ def bv_for(sym, price=None):
     if price and price > 0:
         r = v / price
         if r > BV_MAX_RATIO or r < BV_MIN_RATIO:
-            return None  # قيمة مشكوك فيها
+            return None  # suspicious value
     return float(v)
 
 
-# ---------------------------------------------------------------- السكانر (ترتيب الأسهم)
-SCAN = {}  # بيتملّى بعد ظهور الواجهة
-
-LEVEL_KEYS = ["e100", "e50", "pw", "pd"]
-KEYS = ["bv"] + LEVEL_KEYS
-SCAN_ITEMS = [
-    ("bv", "BV"),
-    ("e100", "EMA100"),
-    ("e50", "EMA50"),
-    ("pw", "POC-W"),
-    ("pd", "POC-D"),
-]
+# ---------------------------------------------------------------- Scanner (BV, EMA100, EMA50)
+SCAN = {}  # filled after the UI is shown
 
 
-def scan_metrics(lv):
-    """يرجع (هل السهم في هبوط، المسافة ٪ لكل مستوى).
-    المسافة = صفر لو الشمعة الأسبوعية لمست المستوى، وإلا بعدها عنه."""
-    c, h, lo, pc = lv["c"], lv["h"], lv["l"], lv["pc"]
-    falling = c < pc
-    ds = {}
-    for k in LEVEL_KEYS:
-        x = lv.get(k)
-        if x is None or x <= 0:
-            ds[k] = None
-        elif lo <= x <= h:
-            ds[k] = 0.0
-        elif lo > x:
-            ds[k] = (lo - x) / x * 100
-        else:
-            ds[k] = (x - h) / x * 100
-    return falling, ds
+def ensure_scan():
+    global SCAN
+    SCAN = load_scan(tuple(SYMBOLS))
+    if not SCAN:
+        load_scan.clear()  # do not cache an empty result
+    return ensure_bv(SYMBOLS)
+
+
+KEYS3 = ["bv", "e100", "e50"]
+SCAN_ITEMS = [("bv", "BV"), ("e100", "EMA100"), ("e50", "EMA50")]
+DOT_COLOR = {"bv": "blue", "e100": "red", "e50": "green"}
 
 
 def price_of(lv):
     return lv.get("dc") or lv["c"]
 
 
-def dots_for(sym, sel):
+def element_ok(sym, k):
+    """Is this scanner element clearly met for this stock?"""
     lv = SCAN.get(sym)
     if not lv:
-        return ""
-    falling, ds = scan_metrics(lv)
-    price = price_of(lv)
-    out = ""
-    for k in sel:
-        if k == "bv":
-            b = bv_for(sym, price)
-            ok = bool(b and price < b)
-        else:
-            ok = bool(falling and ds[k] is not None and ds[k] <= MATCH_PCT)
-        out += ":orange[●]" if ok else ":gray[○]"
-    return out
+        return False
+    if k == "bv":
+        price = price_of(lv)
+        b = bv_for(sym, price)
+        return bool(b and price < b)
+    return bool(lv.get("t100" if k == "e100" else "t50"))
 
 
 def rank_symbols(selected):
-    sel = [k for k in KEYS if k in selected]
+    sel = [k for k in KEYS3 if k in selected]
     if not sel:
-        return list(SYMBOLS)  # بدون أي ترتيب
-    others = [k for k in sel if k != "bv"]
+        return list(SYMBOLS)  # no ordering until a scanner button is used
     rows = []
     for i, s in enumerate(SYMBOLS):
-        lv = SCAN.get(s)
-        if not lv:
-            rows.append((1e12, 0, 1e9, i, s))
-            continue
-        price = price_of(lv)
+        matches = sum(1 for k in sel if element_ok(s, k))
         bvk = 0.0
         if "bv" in sel:
-            b = bv_for(s, price)
-            bvk = -(b - price) if b else 1e9  # أكبر فرق لصالح القيمة الدفترية أولاً
-        falling, ds = scan_metrics(lv)
-        eff, matches = [], 0
-        for k in others:
-            d = ds.get(k)
-            if d is None:
-                eff.append(100.0)
-                continue
-            eff.append(d + (0.0 if falling else NOT_FALLING_PENALTY))
-            if falling and d <= MATCH_PCT:
-                matches += 1
-        avg = (sum(eff) / len(eff)) if eff else 0.0
-        rows.append((bvk, -matches, avg, i, s))
+            lv = SCAN.get(s)
+            if lv:
+                price = price_of(lv)
+                b = bv_for(s, price)
+                if b and price < b:
+                    bvk = -(b - price)  # bigger gap in favour of BV first
+        rows.append((-matches, bvk, i, s))
     rows.sort()
-    return [r[4] for r in rows]
+    if HIDE_NON_MATCHING:
+        return [r[3] for r in rows if r[0] < 0]
+    return [r[3] for r in rows]
+
+
+def dots_for(sym):
+    """Three circles under every stock: BV, EMA100, EMA50.
+    Colored only for the scanner buttons that are pressed and met."""
+    sel = st.session_state.get("scan_sel", [])
+    out = []
+    for k in KEYS3:
+        if k in sel and element_ok(sym, k):
+            out.append(f":{DOT_COLOR[k]}[●]")
+        else:
+            out.append(":gray[○]")
+    return " ".join(out)
 
 
 def toggle_scan(key):
@@ -912,7 +940,7 @@ def fmt_price(p):
 def fmt(sym: str) -> str:
     lv = SCAN.get(sym)
     if not lv:
-        return f"{sym}\n:gray[—]"
+        return f"{sym}\n:gray[—]\n:gray[—]\n:blue[BV]\n:gray[—]\n{dots_for(sym)}"
     price = price_of(lv)
     pct = lv.get("chg")
     if pct is None:
@@ -921,51 +949,183 @@ def fmt(sym: str) -> str:
         color = "green" if pct > 0 else "red" if pct < 0 else "gray"
         line_pct = f":{color}[{pct:+.2f}%]"
     bv = bv_for(sym, price)
-    line_bv = f":blue[{fmt_price(bv)} BV]" if bv else ":gray[BV —]"
-    out = f"{sym}\n{fmt_price(price)}\n{line_pct}\n{line_bv}"
-    sel = [k for k in KEYS if k in st.session_state.get("scan_sel", [])]
-    if sel:
-        out += "\n" + dots_for(sym, sel)
-    return out
+    line_bv = f":blue[{fmt_price(bv)}]" if bv else ":gray[—]"
+    return (
+        f"{sym}\n{fmt_price(price)}\n{line_pct}\n:blue[BV]\n{line_bv}\n{dots_for(sym)}"
+    )
 
 
-def filter_symbols(order, q):
-    q = (q or "").strip().lower()
-    if not q:
-        return order
-    return [s for s in order if q in SEARCH_MAP.get(s, s.lower())]
-
-
-# ---------------------------------------------------------------- الحالة
-if "sym" not in st.session_state:
-    st.session_state["sym"] = None
-if "full" not in st.session_state:
-    st.session_state["full"] = False
-if "scan_sel" not in st.session_state:
-    st.session_state["scan_sel"] = []
-if "tool" not in st.session_state:
-    st.session_state["tool"] = None
-    st.session_state["tool_seq"] = 0
-if "cmd" not in st.session_state:
-    st.session_state["cmd"] = None
-    st.session_state["cmd_seq"] = 0
+# ---------------------------------------------------------------- state
+for _k, _v in (
+    ("sym", None),
+    ("full", False),
+    ("scan_sel", []),
+    ("page", "chart"),
+):
+    if _k not in st.session_state:
+        st.session_state[_k] = _v
 
 
 def toggle_full():
     st.session_state["full"] = not st.session_state["full"]
 
 
-def set_tool(name):
-    st.session_state["tool"] = name
-    st.session_state["tool_seq"] = int(time.time() * 1000)
+def open_recs():
+    st.session_state["page"] = "recs"
 
 
-def draw_cmd(name):
-    st.session_state["cmd"] = name
-    st.session_state["cmd_seq"] = int(time.time() * 1000)
+def close_recs():
+    st.session_state["page"] = "chart"
 
 
-# ---------------------------------------------------------------- الشارت (JS مخصص باللمس)
+# ---------------------------------------------------------------- weekly recommendations
+def d8(ts):
+    return pd.Timestamp(ts).strftime("%d/%m/%y")
+
+
+def compute_recs():
+    """Top picks for every completed EGX week, recomputed from history.
+    Selection = BV + EMA100 + EMA50 (same rules as the Scanner)."""
+    now = pd.Timestamp.now(tz="Africa/Cairo")
+    today = now.tz_localize(None).normalize()
+    after_close = now.hour >= 15
+
+    keys = set()
+    for lv in SCAN.values():
+        h = lv.get("hist")
+        if h is not None:
+            keys.update(h["wk"].index)
+    keys = sorted(keys)
+
+    def complete(k):
+        nthu = k.start_time.normalize() + pd.Timedelta(days=3)
+        return nthu < today or (nthu == today and after_close)
+
+    done = [k for k in keys if complete(k)][-RECS_WEEKS:]
+    recs = []
+    for k in done:
+        cands, ends = [], []
+        for i, s in enumerate(SYMBOLS):
+            lv = SCAN.get(s)
+            h = lv.get("hist") if lv else None
+            if h is None or k not in h["wk"].index:
+                continue
+            row = h["wk"].loc[k]
+            ends.append(row["end"])
+            price = float(row["Close"])
+            flags = []
+            disc = 0.0
+            b = bv_for(s, price)
+            if b and price < b:
+                flags.append("BV")
+                disc = (b - price) / price * 100
+            if touches(row["e100"], float(row["Low"]), float(row["High"])):
+                flags.append("EMA100")
+            if touches(row["e50"], float(row["Low"]), float(row["High"])):
+                flags.append("EMA50")
+            if flags:
+                cands.append((-len(flags), -disc, i, s, price, flags))
+        if not ends:
+            continue
+        cands.sort()
+        D = max(ends)
+        k_next = k + 1
+        nthu_next = k_next.start_time.normalize() + pd.Timedelta(days=3)
+        picks = []
+        for _, _, _, s, price, flags in cands[:RECS_TOP_N]:
+            h = SCAN[s]["hist"]
+            dc = h["dc"]
+            sub = dc[(dc.index > D) & (dc.index <= nthu_next)]
+            wclose = None
+            if complete(k_next) and k_next in h["wk"].index:
+                wclose = float(h["wk"].loc[k_next, "Close"])
+            picks.append(
+                {
+                    "sym": s,
+                    "price": price,
+                    "flags": flags,
+                    "days": [(d, float(v)) for d, v in sub.items()],
+                    "wclose": wclose,
+                }
+            )
+        recs.append({"D": D, "next": nthu_next, "picks": picks})
+    recs.reverse()  # latest first
+    return recs
+
+
+def pct_html(close, base):
+    pct = (close / base - 1) * 100
+    cls = "up" if pct >= 0 else "dn"
+    return f"{fmt_price(close)} <span class='{cls}'>{pct:+.2f}%</span>"
+
+
+def recs_html(rec):
+    last_day = None
+    for p in rec["picks"]:
+        if p["days"]:
+            dd = p["days"][-1][0]
+            last_day = dd if last_day is None else max(last_day, dd)
+    mid_title = f"Daily close<br>{d8(last_day)}" if last_day is not None else "Daily close<br>—"
+    html = [
+        "<table class='rt'><tr>",
+        f"<th>Weekly close<br>{d8(rec['D'])}</th>",
+        f"<th>{mid_title}</th>",
+        f"<th>Weekly close<br>{d8(rec['next'])}</th>",
+        "</tr>",
+    ]
+    for p in rec["picks"]:
+        s = p["sym"]
+        left = (
+            f"<b>{s}</b> <span class='dim'>{NAMES.get(s, '')}</span><br>"
+            f"<span class='dim'>{fmt_price(p['price'])} · {' · '.join(p['flags'])}</span>"
+        )
+        mid = pct_html(p["days"][-1][1], p["price"]) if p["days"] else "—"
+        right = pct_html(p["wclose"], p["price"]) if p["wclose"] is not None else "—"
+        html.append(f"<tr><td>{left}</td><td>{mid}</td><td>{right}</td></tr>")
+    html.append("</table>")
+    return "".join(html)
+
+
+def render_recs_page():
+    with st.container(key="recs"):
+        st.button("← Back", key="recs_back", on_click=close_recs)
+        st.markdown(
+            "<h3 style='margin:6px 0 10px 0;'>Weekly Recommendations &amp; Results</h3>",
+            unsafe_allow_html=True,
+        )
+        recs = compute_recs()
+        if not recs:
+            st.info("No recommendations yet.")
+            return
+        labels = [d8(r["D"]) + (" (latest)" if i == 0 else "") for i, r in enumerate(recs)]
+        choice = st.selectbox("Archive", labels, index=0, key="recs_sel")
+        rec = recs[labels.index(choice)]
+        if not rec["picks"]:
+            st.info("No stock met the conditions that week.")
+        else:
+            st.markdown(recs_html(rec), unsafe_allow_html=True)
+            days = sorted({d for p in rec["picks"] for d, _ in p["days"]})
+            if days:
+                with st.expander("Daily history"):
+                    data = {}
+                    for d in days:
+                        col = []
+                        for p in rec["picks"]:
+                            v = dict(p["days"]).get(d)
+                            col.append("—" if v is None else f"{(v / p['price'] - 1) * 100:+.2f}%")
+                        data[d8(d)] = col
+                    st.dataframe(
+                        pd.DataFrame(data, index=[p["sym"] for p in rec["picks"]]),
+                        use_container_width=True,
+                    )
+        st.caption(
+            "Picked once a week at the final close of the last trading day, using BV, EMA100 and EMA50 "
+            "(same rules as the Scanner). Changes are measured from the recommendation close. "
+            "Past weeks are recomputed from price history using the latest available BV."
+        )
+
+
+# ---------------------------------------------------------------- chart (custom touch JS)
 CHART_TEMPLATE = r"""
 <!DOCTYPE html>
 <html>
@@ -983,12 +1143,6 @@ CHART_TEMPLATE = r"""
     background: rgba(128,128,128,0.22); color: #e6e6e6;
     font: 13px sans-serif; line-height: 1; padding: 0 4px;
     touch-action: manipulation;
-  }
-  .hint {
-    position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
-    background: rgba(30,34,43,0.92); color: #ffffff; font: 12px sans-serif;
-    padding: 3px 10px; border-radius: 10px; display: none; z-index: 11;
-    pointer-events: none; white-space: nowrap;
   }
   .cl { position: absolute; background: #ffffff; display: none; pointer-events: none; z-index: 8; }
   .cl.v { width: 1px; }
@@ -1009,7 +1163,6 @@ CHART_TEMPLATE = r"""
   <button id="vplus">&#8597;+</button>
   <button id="vminus">&#8597;&minus;</button>
 </div>
-<div class="hint" id="hint"></div>
 <div class="cl v" id="clv"></div>
 <div class="cl h" id="clh"></div>
 <div class="cb" id="cbp"></div>
@@ -1019,11 +1172,11 @@ CHART_TEMPLATE = r"""
   var D = __DATA__;
   var gd = document.getElementById('c');
   if (typeof Plotly === 'undefined') {
-    gd.innerHTML = '<p style="color:#999;font:14px sans-serif;padding:12px">تعذّر تحميل مكتبة الرسم. تأكد من الاتصال بالإنترنت.</p>';
+    gd.innerHTML = '<p style="color:#999;font:14px sans-serif;padding:12px">Could not load the chart library. Check your connection.</p>';
     return;
   }
 
-  // الشارت ياخد ارتفاع الإطار اللي الصفحة حددتهوله
+  // the chart takes the height the page gave to the frame
   function fit() { gd.style.height = window.innerHeight + 'px'; }
   fit();
 
@@ -1042,11 +1195,11 @@ CHART_TEMPLATE = r"""
   var fg = '#d0d0d0';
   var grid = 'rgba(255,255,255,0.09)';
   var C_E100 = '#ff3b3b', C_E50 = '#00e676', C_PW = '#ffffff', C_PD = '#ffd600';
-  var C_PD126 = '#b57bff', C_VWAP = '#2196f3';
-  var MN = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-            'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  var C_PD126 = '#ff9100', C_VWAP = '#2196f3';
+  var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+            'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-  // خطوط البي او سي: الاسم حرف واحد (W / D) والسعر تحته بخط أصغر
+  // POC lines: short name (W / D / D-126) with the price under it, smaller font
   var POC = [
     { name: 'W', col: C_PW, val: D.pw, side: 'left' },
     { name: 'D', col: C_PD, val: D.pd, side: 'right' }
@@ -1055,7 +1208,7 @@ CHART_TEMPLATE = r"""
     POC.push({ name: 'D-126', col: C_PD126, val: D.pd126, side: 'mid' });
   }
 
-  // ---------- حالة العرض (وبتتحفظ عشان ما تضيعش لما الصفحة تتحدّث)
+  // ---------- view state (saved so it survives page refreshes)
   var VKEY = 'egxv_' + SYM;
   function loadView() {
     try {
@@ -1110,7 +1263,7 @@ CHART_TEMPLATE = r"""
   }
   clampX();
 
-  // أرقام الزمن: أسابيع لو الشموع عريضة، وشهور/سنين لو ضيقة
+  // time labels: weeks when candles are wide, months/years when narrow
   function timeTicks(lo, hi) {
     var ppc = plotW() / Math.max(1, hi - lo + 1);
     var tv = [], tt = [], i;
@@ -1144,7 +1297,7 @@ CHART_TEMPLATE = r"""
     return { tv: tv, tt: tt };
   }
 
-  // يحسب كل حاجة من حالة العرض الحالية
+  // computes everything from the current view state
   function compute() {
     var lo = Math.max(0, Math.ceil(xr[0]));
     var hi = Math.min(n - 1, Math.floor(xr[1]));
@@ -1160,13 +1313,13 @@ CHART_TEMPLATE = r"""
     var a = mn - 0.06 * R, b = mx + 0.14 * R;
     var c = (a + b) / 2, hh = (b - a) / 2 / vscale;
 
-    // ما نسيبش الشموع تطلع كلها بره الشاشة
+    // never let the candles leave the screen completely
     var lim1 = (mn + 0.4 * hh - c - hh) / (2 * hh);
     var lim2 = (mx - 0.4 * hh - c + hh) / (2 * hh);
     yfrac = clamp(yfrac, Math.min(lim1, lim2), Math.max(lim1, lim2));
     var ya = c - hh + yfrac * 2 * hh, yb = ya + 2 * hh;
 
-    // أرقام السعر: رقم تقريباً كل 26 بكسل
+    // price labels: about one every 26 px
     var N = Math.max(5, Math.floor(plotH() / 26));
     var step = niceStep((yb - ya) / N);
     var ytv = [];
@@ -1182,142 +1335,6 @@ CHART_TEMPLATE = r"""
     };
   }
 
-  // ---------- الرسومات (Drawings)
-  var TOOLS = {
-    trend: { n: 2, label: 'Trendline' },
-    arrow: { n: 2, label: 'Arrow' },
-    hline: { n: 1, label: 'Historical line' },
-    chan: { n: 3, label: 'Parallel channel' },
-    fibr: { n: 2, label: 'Fibonacci retracement' },
-    fibe: { n: 3, label: 'Fibonacci extension' },
-    ew_imp: { n: 6, label: 'Elliott impulse 1-5', labels: ['0', '1', '2', '3', '4', '5'] },
-    ew_abc: { n: 4, label: 'Elliott correction A-B-C', labels: ['0', 'A', 'B', 'C'] },
-    ew_wxy: { n: 4, label: 'Elliott double combo W-X-Y', labels: ['0', 'W', 'X', 'Y'] },
-    ew_wxyxz: { n: 6, label: 'Elliott triple combo W-X-Y-X-Z', labels: ['0', 'W', 'X', 'Y', 'X', 'Z'] },
-    ew_tri: { n: 6, label: 'Elliott triangle A-B-C-D-E', labels: ['0', 'A', 'B', 'C', 'D', 'E'] }
-  };
-  var FIBR = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-  var FIBE = [0, 0.618, 1, 1.272, 1.618, 2, 2.618];
-  var DKEY = 'egxd_' + SYM;
-  var drawings = [];
-  try { drawings = JSON.parse(ls(DKEY) || '[]') || []; } catch (e) { drawings = []; }
-  var pending = null;
-  var drawS = [], drawA = [];
-  var shapesDirty = true;
-
-  function saveDrawings() { lset(DKEY, JSON.stringify(drawings)); }
-
-  function lineShape(x0, y0, x1, y1, col, wd, dash) {
-    return {
-      type: 'line', xref: 'x', yref: 'y', x0: x0, y0: y0, x1: x1, y1: y1,
-      line: { color: col, width: wd || 1.6, dash: dash || 'solid' }, layer: 'above'
-    };
-  }
-  function txtAnn(x, y, text, col, size, xa, ya) {
-    return {
-      xref: 'x', yref: 'y', x: x, y: y, text: text, showarrow: false,
-      font: { color: col, size: size || 9 }, xanchor: xa || 'left',
-      yanchor: ya || 'middle', borderpad: 0
-    };
-  }
-
-  function renderDrawing(dr, inProgress) {
-    var P = dr.pts, t = dr.t, S = [], A = [], i;
-    var T = TOOLS[t];
-    if (t === 'trend') {
-      if (P.length >= 2) S.push(lineShape(P[0][0], P[0][1], P[1][0], P[1][1], '#4fc3f7', 1.8));
-    } else if (t === 'arrow') {
-      if (P.length >= 2) {
-        A.push({
-          xref: 'x', yref: 'y', axref: 'x', ayref: 'y',
-          x: P[1][0], y: P[1][1], ax: P[0][0], ay: P[0][1],
-          showarrow: true, arrowhead: 2, arrowsize: 1.2, arrowwidth: 2,
-          arrowcolor: '#ffb74d', text: ''
-        });
-      }
-    } else if (t === 'hline') {
-      if (P.length >= 1) {
-        S.push({
-          type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: P[0][1], y1: P[0][1],
-          line: { color: '#cfd8dc', width: 1.4 }, layer: 'above'
-        });
-        A.push({
-          xref: 'paper', yref: 'y', x: 0.005, xanchor: 'left', y: P[0][1], yanchor: 'bottom',
-          text: P[0][1].toFixed(DEC), showarrow: false, font: { color: '#cfd8dc', size: 9 }
-        });
-      }
-    } else if (t === 'chan') {
-      if (P.length >= 2) S.push(lineShape(P[0][0], P[0][1], P[1][0], P[1][1], '#4fc3f7', 1.8));
-      if (P.length >= 3) {
-        var dx = P[1][0] - P[0][0];
-        var base = dx !== 0 ? P[0][1] + (P[1][1] - P[0][1]) * (P[2][0] - P[0][0]) / dx : P[0][1];
-        var off = P[2][1] - base;
-        S.push(lineShape(P[0][0], P[0][1] + off, P[1][0], P[1][1] + off, '#4fc3f7', 1.8));
-        S.push({
-          type: 'path', xref: 'x', yref: 'y',
-          path: 'M ' + P[0][0] + ',' + P[0][1] + ' L ' + P[1][0] + ',' + P[1][1] +
-                ' L ' + P[1][0] + ',' + (P[1][1] + off) + ' L ' + P[0][0] + ',' + (P[0][1] + off) + ' Z',
-          fillcolor: 'rgba(79,195,247,0.12)', line: { width: 0 }, layer: 'below'
-        });
-      }
-    } else if (t === 'fibr') {
-      if (P.length >= 2) {
-        var xa = Math.min(P[0][0], P[1][0]), xb = Math.max(P[0][0], P[1][0]);
-        var span = Math.max(xb - xa, 6);
-        S.push(lineShape(P[0][0], P[0][1], P[1][0], P[1][1], 'rgba(255,213,79,0.6)', 1, 'dot'));
-        FIBR.forEach(function (r) {
-          var py = P[1][1] + (P[0][1] - P[1][1]) * r;
-          S.push(lineShape(xa, py, xa + span, py, '#ffd54f', 1.2));
-          A.push(txtAnn(xa + span, py, r + '  ' + py.toFixed(DEC), '#ffd54f', 9, 'left', 'middle'));
-        });
-      }
-    } else if (t === 'fibe') {
-      if (P.length >= 2) S.push(lineShape(P[0][0], P[0][1], P[1][0], P[1][1], 'rgba(128,203,196,0.6)', 1, 'dot'));
-      if (P.length >= 3) {
-        S.push(lineShape(P[1][0], P[1][1], P[2][0], P[2][1], 'rgba(128,203,196,0.6)', 1, 'dot'));
-        var mv = P[1][1] - P[0][1];
-        var xs = P[2][0], xe = P[2][0] + Math.max(8, Math.abs(P[1][0] - P[0][0]));
-        FIBE.forEach(function (r) {
-          var py = P[2][1] + mv * r;
-          S.push(lineShape(xs, py, xe, py, '#80cbc4', 1.2));
-          A.push(txtAnn(xe, py, r + '  ' + py.toFixed(DEC), '#80cbc4', 9, 'left', 'middle'));
-        });
-      }
-    } else if (T && T.labels) {
-      for (i = 1; i < P.length; i++) {
-        S.push(lineShape(P[i - 1][0], P[i - 1][1], P[i][0], P[i][1], '#ff80ab', 1.8));
-      }
-      for (i = 0; i < P.length; i++) {
-        var up = i === 0 ? (P.length > 1 ? P[1][1] < P[0][1] : true) : P[i][1] >= P[i - 1][1];
-        A.push(txtAnn(P[i][0], P[i][1], '<b>' + T.labels[i] + '</b>', '#ff80ab', 11, 'center', up ? 'bottom' : 'top'));
-      }
-    }
-    if (inProgress) {
-      for (i = 0; i < P.length; i++) A.push(txtAnn(P[i][0], P[i][1], '●', '#ffffff', 8, 'center', 'middle'));
-    }
-    return { s: S, a: A };
-  }
-
-  function buildDrawLists() {
-    drawS = []; drawA = [];
-    drawings.forEach(function (dr) {
-      var r = renderDrawing(dr, false);
-      drawS = drawS.concat(r.s); drawA = drawA.concat(r.a);
-    });
-    if (pending) {
-      var r2 = renderDrawing(pending, true);
-      drawS = drawS.concat(r2.s); drawA = drawA.concat(r2.a);
-    }
-  }
-
-  var hintEl = byId('hint');
-  function updateHint() {
-    if (!pending) { hintEl.style.display = 'none'; return; }
-    var T = TOOLS[pending.t];
-    hintEl.textContent = T.label + ' — ' + (pending.pts.length + 1) + '/' + T.n + ' : اضغط لتحديد النقطة';
-    hintEl.style.display = 'block';
-  }
-
   function baseShapes() {
     var s = [];
     POC.forEach(function (p) {
@@ -1330,7 +1347,7 @@ CHART_TEMPLATE = r"""
     return s;
   }
 
-  // أسماء وأسعار خطوط البي او سي (من غير خلفية، وبتتبع الخط وقت الحركة)
+  // names and prices of the POC lines (no background, they follow the line)
   function buildAnns(ya, yb) {
     var out = [];
     var w = xr[1] - xr[0];
@@ -1363,28 +1380,8 @@ CHART_TEMPLATE = r"""
         });
       }
     });
-    return out.concat(drawA);
+    return out;
   }
-
-  buildDrawLists();
-
-  // ---------- أوامر من الصفحة (أداة رسم / تراجع / مسح)
-  function runCmd(c) {
-    if (c === 'undo') {
-      if (pending && pending.pts.length) pending.pts.pop();
-      else drawings.pop();
-    } else if (c === 'clear') { drawings = []; pending = null; }
-    else if (c === 'cancel') { pending = null; }
-    saveDrawings();
-    updateHint();
-  }
-  var lastC = +(ls('egx_cseq') || 0), lastT = +(ls('egx_tseq') || 0);
-  if (D.cmd && D.cseq > lastC) { lset('egx_cseq', String(D.cseq)); runCmd(D.cmd); }
-  if (D.tool && D.tseq > lastT && TOOLS[D.tool]) {
-    lset('egx_tseq', String(D.tseq));
-    pending = { t: D.tool, pts: [] };
-  }
-  buildDrawLists();
 
   var init = compute();
 
@@ -1423,7 +1420,7 @@ CHART_TEMPLATE = r"""
     font: { color: fg, size: 11 },
     margin: { l: 4, r: MR, t: 46, b: 44 },
     showlegend: false, dragmode: false, hovermode: false,
-    shapes: baseShapes().concat(drawS), annotations: [],
+    shapes: baseShapes(), annotations: [],
     xaxis: {
       domain: [0, 1], anchor: 'y2', range: xr, rangeslider: { visible: false },
       showgrid: false, zeroline: false, tickmode: 'array',
@@ -1451,15 +1448,13 @@ CHART_TEMPLATE = r"""
   function draw() {
     var c = compute();
     if (!c) return;
-    var upd = {
+    Plotly.relayout(gd, {
       'xaxis.range': [xr[0], xr[1]],
       'yaxis.range': c.yr, 'yaxis.tickvals': c.ytv,
       'yaxis2.range': c.y2r,
       'xaxis.tickvals': c.tv, 'xaxis.ticktext': c.tt,
       annotations: buildAnns(c.yr[0], c.yr[1])
-    };
-    if (shapesDirty) { upd.shapes = baseShapes().concat(drawS); shapesDirty = false; }
-    Plotly.relayout(gd, upd);
+    });
     saveViewSoon();
   }
   function schedule() {
@@ -1467,33 +1462,10 @@ CHART_TEMPLATE = r"""
     pend = true;
     requestAnimationFrame(function () { pend = false; draw(); });
   }
-  function rebuild() { buildDrawLists(); shapesDirty = true; schedule(); }
 
-  Plotly.newPlot(gd, traces, layout, config).then(function () { updateHint(); draw(); });
+  Plotly.newPlot(gd, traces, layout, config).then(function () { draw(); });
 
-  // ---------- تحويل مكان اللمس لقيم (زمن / سعر)
-  function toData(px, py) {
-    var a = gd._fullLayout;
-    var xrng = a.xaxis.range, yrng = a.yaxis.range;
-    var x = xrng[0] + (px - a.xaxis._offset) / a.xaxis._length * (xrng[1] - xrng[0]);
-    var y = yrng[1] - (py - a.yaxis._offset) / a.yaxis._length * (yrng[1] - yrng[0]);
-    return { x: Math.round(x), y: y };
-  }
-
-  function placePoint(px, py) {
-    if (!pending) return;
-    var q = toData(px, py);
-    pending.pts.push([q.x, q.y]);
-    if (pending.pts.length >= TOOLS[pending.t].n) {
-      drawings.push({ t: pending.t, pts: pending.pts });
-      saveDrawings();
-      pending = null;
-    }
-    updateHint();
-    rebuild();
-  }
-
-  // ---------- خطوط الصليب (بتظهر بس وانت ضاغط)
+  // ---------- crosshair (two thin solid white lines, only while pressing)
   var elV = byId('clv'), elH = byId('clh'), elP = byId('cbp'), elT = byId('cbt');
   function dateOf(i) {
     if (i < 0) i = 0;
@@ -1526,7 +1498,7 @@ CHART_TEMPLATE = r"""
     elP.style.display = 'none'; elT.style.display = 'none';
   }
 
-  // ---------- الحركة باللمس
+  // ---------- touch gestures
   function panX(dx) {
     var w = xr[1] - xr[0];
     var d = dx * w / plotW();
@@ -1538,13 +1510,12 @@ CHART_TEMPLATE = r"""
     yfrac = yfrac + dy / plotH();
     schedule();
   }
-  // ratio أكبر من 1 = تصغير (الشموع تضيق)، أقل من 1 = تكبير
+  // ratio > 1 = zoom out (candles get narrower), ratio < 1 = zoom in
   function zoomAt(ratio, clientX) {
     var w = xr[1] - xr[0];
     var wasEnd = xr[1] >= n - 0.5 + 0.9 * rightPad();
     var nw = clamp(w * ratio, 8, n + 6);
     if (wasEnd) {
-      xr = [xr[1] - nw, xr[1]];
       xr[1] = n - 0.5 + RIGHT_PX * nw / plotW();
       xr[0] = xr[1] - nw;
     } else {
@@ -1582,7 +1553,7 @@ CHART_TEMPLATE = r"""
     if (c === 1) {
       mode = 'drag'; lock = null; curId = e.pointerId;
       sx = lx = e.clientX; sy = ly = e.clientY; downT = Date.now();
-      // ضغطة طويلة من غير حركة = خطوط الصليب
+      // press and hold without moving = crosshair
       lpTimer = setTimeout(function () {
         if (mode === 'drag' && !lock && ids().length === 1 && ptrs[curId]) {
           mode = 'cross';
@@ -1627,24 +1598,17 @@ CHART_TEMPLATE = r"""
   function endPtr(e) {
     clearTimeout(lpTimer);
     var isUp = e.type === 'pointerup';
-    if (isUp && mode === 'cross') {
-      if (pending) { var q = rel(e.clientX, e.clientY); placePoint(q.x, q.y); }
+    if (mode === 'cross') {
       hideCross();
     } else if (isUp && mode === 'drag' && !lock && ids().length === 1) {
       var moved = Math.hypot(e.clientX - sx, e.clientY - sy);
       if (moved < 8 && Date.now() - downT < 400) {
-        if (pending) {
-          var q2 = rel(e.clientX, e.clientY);
-          placePoint(q2.x, q2.y);
-        } else {
-          // ضغطتين سريعتين = رجوع التمركز الرأسي للوضع الطبيعي
-          var now = Date.now();
-          if (now - lastTap < 320) { yfrac = 0; vscale = 1; schedule(); lastTap = 0; }
-          else { lastTap = now; }
-        }
+        // double tap = reset the vertical position and zoom
+        var now = Date.now();
+        if (now - lastTap < 320) { yfrac = 0; vscale = 1; schedule(); lastTap = 0; }
+        else { lastTap = now; }
       }
     }
-    if (mode === 'cross') hideCross();
     delete ptrs[e.pointerId];
     var k = ids();
     if (k.length === 0) { mode = null; lock = null; }
@@ -1656,13 +1620,13 @@ CHART_TEMPLATE = r"""
   gd.addEventListener('pointerup', endPtr, true);
   gd.addEventListener('pointercancel', endPtr, true);
 
-  // عجلة الماوس (للكمبيوتر)
+  // mouse wheel (desktop)
   gd.addEventListener('wheel', function (e) {
     e.preventDefault();
     zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX);
   }, { passive: false });
 
-  // ---------- الأزرار الأربعة
+  // ---------- the four zoom buttons
   function zoomBtn(f) {
     var w = xr[1] - xr[0];
     var nw = clamp(w * f, 8, n + 6);
@@ -1726,10 +1690,6 @@ def build_chart_html(symbol: str, w: pd.DataFrame, lv) -> str:
         "pd": lv.get("pd"),
         "pd126": lv.get("pd126"),
         "ind": {"vwap": ind_vwap, "poc126": ind_poc},
-        "tool": st.session_state.get("tool"),
-        "tseq": int(st.session_state.get("tool_seq", 0)),
-        "cmd": st.session_state.get("cmd"),
-        "cseq": int(st.session_state.get("cmd_seq", 0)),
         "dec": 3 if last < 1 else 2,
         "nview": N_VIEW,
         "up": UP,
@@ -1741,24 +1701,7 @@ def build_chart_html(symbol: str, w: pd.DataFrame, lv) -> str:
     return html
 
 
-# ---------------------------------------------------------------- لوحة الشارت
-DRAW_ITEMS = [
-    ("trend", "Trendline"),
-    ("arrow", "Arrow"),
-    ("hline", "Historical line"),
-    ("chan", "Parallel channel"),
-    ("fibr", "Fibonacci retracement"),
-    ("fibe", "Fibonacci extension"),
-]
-ELLIOTT_ITEMS = [
-    ("ew_imp", "Impulse (1-2-3-4-5)"),
-    ("ew_abc", "Correction (A-B-C)"),
-    ("ew_wxy", "Double combo (W-X-Y)"),
-    ("ew_wxyxz", "Triple combo (W-X-Y-X-Z)"),
-    ("ew_tri", "Triangle (A-B-C-D-E)"),
-]
-
-
+# ---------------------------------------------------------------- chart panel
 def draw_panel():
     symbol = st.session_state.get("sym")
 
@@ -1766,35 +1709,45 @@ def draw_panel():
         st.markdown(placeholder_html(), unsafe_allow_html=True)
     else:
         ticker = symbol + ".CA"
-        # اسم السهم بخط صغير (وتحته مسافة صغيرة قبل أزرار الشارت)
-        st.markdown(
+        hdr = st.empty()
+        name_line = (
             f"<div style='font-size:0.85rem; opacity:0.85; margin-bottom:6px;'>"
-            f"{symbol} — {NAMES.get(symbol, symbol)}</div>",
-            unsafe_allow_html=True,
+            f"{symbol} — {NAMES.get(symbol, symbol)}"
         )
+        hdr.markdown(name_line + "</div>", unsafe_allow_html=True)
         ph = st.empty()
         ph.markdown(loader_html(), unsafe_allow_html=True)
         bundle = None
         try:
             bundle = chart_bundle(ticker)
         except Exception as e:  # noqa: BLE001
-            st.error(f"حصل خطأ أثناء تحميل البيانات: {e}")
+            st.error(f"Error while loading data: {e}")
         ph.empty()
 
         if not bundle:
-            st.warning(f"مفيش بيانات أسبوعية للرمز {ticker}.")
+            st.warning(f"No price data for {ticker}.")
         else:
+            st_ts = pd.Timestamp(bundle["stamp"])
+            if bundle["live"]:
+                stamp = f"Updated {st_ts.strftime('%d/%m %H:%M')}"
+            else:
+                stamp = f"Daily data {st_ts.strftime('%d/%m')}"
+            hdr.markdown(
+                name_line + f" <span style='opacity:.6'>· {stamp}</span></div>",
+                unsafe_allow_html=True,
+            )
             w = bundle["w"].tail(MAX_CANDLES)
             components.html(
                 build_chart_html(symbol, w, bundle["lv"]), height=FALLBACK_H
             )
 
-    # الأقسام الثلاثة: Scanner / Drawings / Indicators
+    # bottom row: Scanner | Indicators | Recommendations | fullscreen
     sel = st.session_state.get("scan_sel", [])
     with st.container(key="ctrl"):
         c1, c2, c3, c4 = st.columns(4)
         with c1:
             with st.popover("Scanner"):
+                st.button("✕", key="xclose_scan")
                 for k, label in SCAN_ITEMS:
                     st.button(
                         label,
@@ -1803,38 +1756,33 @@ def draw_panel():
                         on_click=toggle_scan,
                         args=(k,),
                     )
-                st.button("✕ Clear", key="scan_clear", on_click=clear_scan)
+                st.button("Clear", key="scan_clear", on_click=clear_scan)
         with c2:
-            with st.popover("Drawings"):
-                for name, label in DRAW_ITEMS:
-                    st.button(label, key=f"dr_{name}", on_click=set_tool, args=(name,))
-                st.caption("Elliott waves")
-                for name, label in ELLIOTT_ITEMS:
-                    st.button(label, key=f"dr_{name}", on_click=set_tool, args=(name,))
-                st.button("↶ Undo", key="dr_undo", on_click=draw_cmd, args=("undo",))
-                st.button("Cancel drawing", key="dr_cancel", on_click=draw_cmd, args=("cancel",))
-                st.button("✕ Clear all", key="dr_clear", on_click=draw_cmd, args=("clear",))
-        with c3:
             with st.popover("Indicators"):
+                st.button("✕", key="xclose_ind")
                 st.toggle("VWAP", key="ind_vwap")
                 st.toggle("POC-D", key="ind_poc126")
+        with c3:
+            st.button("Recommendations", key="open_recs", on_click=open_recs)
         with c4:
             st.button(
                 "☰" if st.session_state["full"] else "⛶",
                 key="fs",
                 on_click=toggle_full,
-                help="ملء الشاشة / القائمة",
+                help="Full screen / list",
             )
 
 
-# ---------------------------------------------------------------- البحث المباشر (من غير Enter)
-SEARCH_JS = r"""
+# ---------------------------------------------------------------- helper script:
+# live search (no Enter needed) + the X buttons that close the dropdowns
+UI_JS = r"""
 <script>
 (function () {
   var doc;
   try { doc = window.parent.document; } catch (e) { return; }
   var NAMES = __NAMES__;
   var timer = null;
+
   function apply() {
     var inp = doc.querySelector('.st-key-qbox input');
     var q = inp ? inp.value.trim().toLowerCase() : '';
@@ -1860,13 +1808,45 @@ SEARCH_JS = r"""
   var mo = new MutationObserver(bind);
   mo.observe(doc.body, { childList: true, subtree: true });
   bind();
+
+  // X button inside a dropdown: close the open dropdown
+  function closePops() {
+    try {
+      var ev = new KeyboardEvent('keydown', {
+        key: 'Escape', code: 'Escape', keyCode: 27, which: 27,
+        bubbles: true, cancelable: true
+      });
+      (doc.activeElement || doc.body).dispatchEvent(ev);
+      doc.dispatchEvent(ev);
+    } catch (e) {}
+    setTimeout(function () {
+      var app = doc.querySelector('.stApp') || doc.body;
+      app.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      app.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      app.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }, 30);
+  }
+  if (!doc.__egxClose) {
+    doc.__egxClose = true;
+    doc.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('[class*="st-key-xclose"]')) closePops();
+    }, true);
+  }
 })();
 </script>
 """
 
-# ---------------------------------------------------------------- الواجهة
+# ---------------------------------------------------------------- page flow
+if st.session_state["page"] == "recs":
+    ph_r = st.empty()
+    ph_r.markdown(loader_html("Loading"), unsafe_allow_html=True)
+    ensure_scan()
+    ph_r.empty()
+    render_recs_page()
+    st.stop()
+
 wl_box = None
-query = ""
 
 with st.container(key="main"):
     if st.session_state["full"]:
@@ -1877,8 +1857,8 @@ with st.container(key="main"):
 
         with left:
             with st.container(key="qbox"):
-                query = st.text_input(
-                    "بحث", key="q", placeholder="بحث", label_visibility="collapsed"
+                st.text_input(
+                    "Search", key="q", placeholder="Search", label_visibility="collapsed"
                 )
             wl_box = st.container(key="wl", height=LIST_H)
 
@@ -1886,29 +1866,19 @@ with st.container(key="main"):
             with st.container(key="chart"):
                 draw_panel()
 
-# القائمة بتتملّى في الآخر، بعد ما الشارت يظهر (التحميل الجماعي ممكن ياخد وقت)
+# the list is filled last, after the chart is shown (the bulk load can take a while)
 if wl_box is not None:
     with wl_box:
         ph_list = st.empty()
-        ph_list.markdown(loader_html("تحميل"), unsafe_allow_html=True)
-        SCAN = load_scan(tuple(SYMBOLS))
-        if not SCAN:
-            load_scan.clear()  # ما نخزّنش نتيجة فاضية
+        ph_list.markdown(loader_html("Loading"), unsafe_allow_html=True)
+        store = ensure_scan()
         ph_list.empty()
-
-        store = ensure_bv(SYMBOLS)  # القيمة الدفترية بتتحمّل في الخلفية
         bv_running = bool(store["running"])
 
         def render_list():
-            order = filter_symbols(
-                rank_symbols(st.session_state.get("scan_sel", [])), query
-            )
-            if not order:
-                st.markdown(
-                    "<div style='text-align:center; font-size:0.7rem; opacity:0.6;'>لا نتائج</div>",
-                    unsafe_allow_html=True,
-                )
-            for s in order:
+            # the search box only hides/shows buttons in the browser, so clearing
+            # the text always brings the full list back
+            for s in rank_symbols(st.session_state.get("scan_sel", [])):
                 if st.button(
                     fmt(s),
                     key=f"b_{s}",
@@ -1916,7 +1886,7 @@ if wl_box is not None:
                 ):
                     st.session_state["sym"] = s
                     st.rerun()
-            # لما تخلص القيمة الدفترية، نحدّث الصفحة مرة واحدة
+            # when book values finish loading, refresh once
             if bv_running and not bv_store()["running"]:
                 st.rerun()
 
@@ -1926,14 +1896,14 @@ if wl_box is not None:
         else:
             render_list()
 
-# البحث المباشر
+# helper script (live search + close buttons)
 with st.container(key="sj"):
-    components.html(SEARCH_JS.replace("__NAMES__", json.dumps(SEARCH_MAP)), height=1)
+    components.html(UI_JS.replace("__NAMES__", json.dumps(SEARCH_MAP)), height=1)
 
-# رابط تعديل الكود في آخر الصفحة
+# edit-code link at the very bottom
 st.markdown(
     "<div style='text-align:center; font-size:0.7rem; opacity:0.55; padding:8px 0 2px 0;'>"
     "<a href='https://github.com/shenouda-habib/Egx-Tech-Charts/edit/main/app.py' "
-    "target='_blank' style='color:inherit;'>تعديل الكود ✏️</a></div>",
+    "target='_blank' style='color:inherit;'>Edit code ✏️</a></div>",
     unsafe_allow_html=True,
 )
